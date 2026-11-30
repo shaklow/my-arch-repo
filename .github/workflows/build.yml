@@ -1,0 +1,196 @@
+name: Build and Release Pacman Repo
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'pkgs/**'
+      - '.github/workflows/build.yml'
+  workflow_dispatch:
+    inputs:
+      force_rebuild:
+        description: 'Rebuild all packages even if already present in the release'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+env:
+  REPO_NAME: myarchrepo
+  PACKAGER: 'myarchrepo <121038637+shaklow@users.noreply.github.com>'
+
+jobs:
+  build:
+    name: Build (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-latest
+            image: archlinux:base-devel
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+            image: menci/archlinuxarm:base-devel
+
+    runs-on: ${{ matrix.runner }}
+    container:
+      image: ${{ matrix.image }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Initialize environment & builder user
+        run: |
+          sed -i 's/^CheckSpace/#CheckSpace/' /etc/pacman.conf
+          sed -i 's/^#DisableSandbox/DisableSandbox/' /etc/pacman.conf
+          pacman-key --init
+          pacman-key --populate
+          pacman -Syu --noconfirm git sudo gnupg jq curl
+
+          if ! id -u builder >/dev/null 2>&1; then
+            useradd -m builder
+          fi
+          echo "builder ALL=(ALL:ALL) NOPASSWD: ALL" > /etc/sudoers.d/builder
+          chmod 440 /etc/sudoers.d/builder
+          chown -R builder:builder "$GITHUB_WORKSPACE"
+
+      - name: Import GPG Key
+        env:
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+        run: |
+          if [ -n "$GPG_PRIVATE_KEY" ]; then
+            sudo -Hu builder mkdir -p /home/builder/.gnupg
+            chmod 700 /home/builder/.gnupg
+            printf '%s\n' 'allow-loopback-pinentry' > /home/builder/.gnupg/gpg-agent.conf
+            chown builder:builder /home/builder/.gnupg/gpg-agent.conf
+            echo "$GPG_PRIVATE_KEY" | base64 -d | sudo -Hu builder env GNUPGHOME=/home/builder/.gnupg gpg --batch --import
+            sudo -Hu builder env GNUPGHOME=/home/builder/.gnupg gpg --list-secret-keys
+          fi
+
+      - name: Fetch existing database from GitHub Release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: packages-${{ matrix.arch }}
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/repo_dist"
+          rm -f /tmp/existing_assets.txt
+          RELEASE_JSON=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" \
+            "https://api.github.com/repos/${{ github.repository }}/releases/tags/$RELEASE_TAG")
+          echo "$RELEASE_JSON" | jq -r '.assets[]?.name // empty' > /tmp/existing_assets.txt
+          ASSETS=$(echo "$RELEASE_JSON" | jq -r '.assets[]?.browser_download_url // empty')
+          for url in $ASSETS; do
+            name=$(basename "$url")
+            case "$name" in
+              "${REPO_NAME}.db.tar.gz"|"${REPO_NAME}.files.tar.gz"|"${REPO_NAME}.db.tar.gz.sig"|"${REPO_NAME}.files.tar.gz.sig")
+                curl -fsSL -o "$GITHUB_WORKSPACE/repo_dist/$name" "$url"
+                ;;
+            esac
+          done
+          chown -R builder:builder "$GITHUB_WORKSPACE/repo_dist"
+
+      - name: Build packages
+        id: build_pkgs
+        env:
+          FORCE_REBUILD: ${{ inputs.force_rebuild == true }}
+          TARGET_ARCH: ${{ matrix.arch }}
+        run: |
+          shopt -s nullglob
+          built_count=0
+          for pkg_dir in pkgs/*; do
+            [ -f "$pkg_dir/PKGBUILD" ] || continue
+            echo "::group::Checking $pkg_dir"
+            pushd "$pkg_dir" >/dev/null
+
+            mapfile -t pkg_arches < <(sudo -Hu builder makepkg --printsrcinfo | awk '/^\tarch = /{print $3}')
+            arch_match=false
+            for a in "${pkg_arches[@]}"; do
+              if [ "$a" = "any" ] || [ "$a" = "$TARGET_ARCH" ]; then
+                arch_match=true
+                break
+              fi
+            done
+
+            if [ "$arch_match" != "true" ]; then
+              echo "Skipping $pkg_dir (architectures: ${pkg_arches[*]}, runner: $TARGET_ARCH)"
+              popd >/dev/null
+              echo "::endgroup::"
+              continue
+            fi
+
+            mapfile -t expected_pkgs < <(sudo -Hu builder env PKGEXT='.pkg.tar.zst' makepkg --packagelist)
+            need_build=false
+            if [ "$FORCE_REBUILD" = "true" ] || [ ! -f "$GITHUB_WORKSPACE/repo_dist/${REPO_NAME}.db.tar.gz" ]; then
+              need_build=true
+            else
+              for pkg_path in "${expected_pkgs[@]}"; do
+                pkg_file=$(basename "$pkg_path")
+                if ! grep -Fxq "$pkg_file" /tmp/existing_assets.txt 2>/dev/null; then
+                  need_build=true
+                  break
+                fi
+              done
+            fi
+
+            if [ "$need_build" != "true" ]; then
+              echo "Skipping $pkg_dir (already up to date in release)"
+              popd >/dev/null
+              echo "::endgroup::"
+              continue
+            fi
+
+            echo "Building $pkg_dir for $TARGET_ARCH..."
+            sudo -Hu builder env PACKAGER="$PACKAGER" PKGEXT='.pkg.tar.zst' makepkg -sc --noconfirm
+            for pkg_file in *.pkg.tar.zst; do
+              mv "$pkg_file" "$GITHUB_WORKSPACE/repo_dist/"
+              built_count=$((built_count + 1))
+            done
+
+            popd >/dev/null
+            echo "::endgroup::"
+          done
+          echo "built_count=$built_count" >> "$GITHUB_OUTPUT"
+
+      - name: Sign packages and update repo database
+        if: steps.build_pkgs.outputs.built_count != '0'
+        env:
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+        run: |
+          cd "$GITHUB_WORKSPACE/repo_dist"
+          shopt -s nullglob
+          pkgs=(*.pkg.tar.zst)
+          if [ "${#pkgs[@]}" -eq 0 ]; then
+            echo "No built packages found."
+            exit 0
+          fi
+
+          if [ -n "$GPG_PRIVATE_KEY" ]; then
+            for pkg in "${pkgs[@]}"; do
+              sudo -Hu builder env GNUPGHOME=/home/builder/.gnupg gpg --batch --yes --no-armor --detach-sign "$pkg"
+            done
+            sudo -Hu builder env GNUPGHOME=/home/builder/.gnupg repo-add -s -R --include-sigs "${REPO_NAME}.db.tar.gz" "${pkgs[@]}"
+          else
+            sudo -Hu builder repo-add -R "${REPO_NAME}.db.tar.gz" "${pkgs[@]}"
+          fi
+
+          rm -f *.old *.old.sig
+          for link in "${REPO_NAME}.db" "${REPO_NAME}.db.sig" "${REPO_NAME}.files" "${REPO_NAME}.files.sig"; do
+            if [ -L "$link" ]; then
+              target=$(readlink -f "$link")
+              rm -f "$link"
+              cp "$target" "$link"
+            fi
+          done
+
+      - name: Upload to GitHub Releases
+        if: steps.build_pkgs.outputs.built_count != '0'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: packages-${{ matrix.arch }}
+          name: Pacman Repository (${{ matrix.arch }})
+          overwrite_files: true
+          files: |
+            repo_dist/*

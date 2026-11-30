@@ -1,0 +1,5 @@
+repo_dist/
+pkgs/*/pkg/
+pkgs/*/src/
+pkgs/*/*.pkg.tar*
+pkgs/*/*.tar.gz*

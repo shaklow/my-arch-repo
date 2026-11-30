@@ -1,0 +1,41 @@
+# Maintainer: Erenche <121038637+shaklow@users.noreply.github.com>
+# Contributor: CloverGit <clovergit@hotmail.com>
+
+pkgname=arm-compiler-for-embedded
+pkgver=6.24
+pkgrel=1
+pkgdesc='Arm Compiler for Embedded (armclang) - C/C++ compiler for Arm Cortex-M and Cortex-R'
+arch=('x86_64' 'aarch64')
+license=('custom:Commercial')
+url='https://developer.arm.com/Tools%20and%20Software/Arm%20Compiler%20for%20Embedded'
+
+depends=('glibc')
+depends_aarch64=('gcc-libs')
+options=('!strip' '!debug')
+
+source_x86_64=("https://artifacts.keil.arm.com/arm-compiler/${pkgver}/19/standalone-linux-x86_64-rel.tar.gz")
+sha256sums_x86_64=('55cdfa20b2588ea52222d9f836258b0e01c220251ddf46d39605939ce07e9117')
+source_aarch64=("https://artifacts.tools.arm.com/arm-compiler/${pkgver}/19/standalone-linux-armv8l_64-rel.tar.gz")
+sha256sums_aarch64=('5054568401c250177dc15bd6de0246acd503cb2c614bd22c2652dc4b71a7ca4c')
+
+install="${pkgname}.install"
+
+package() {
+  cd "${srcdir}"
+
+  install -d "${pkgdir}/opt/arm-compiler-for-embedded"
+  install -d "${pkgdir}/usr/bin"
+
+  cp -a --no-preserve=ownership bin include lib license_terms sw "${pkgdir}/opt/arm-compiler-for-embedded/"
+
+  local _tools=('armclang' 'armasm' 'armlink' 'armar' 'armlm' 'fromelf')
+  for _tool in "${_tools[@]}"; do
+    ln -s "/opt/arm-compiler-for-embedded/bin/${_tool}" "${pkgdir}/usr/bin/${_tool}"
+  done
+
+  install -d "${pkgdir}/usr/share/licenses/${pkgname}"
+  ln -s "/opt/arm-compiler-for-embedded/license_terms" \
+    "${pkgdir}/usr/share/licenses/${pkgname}/license_terms"
+}
+
+# vim: set sw=2 ts=2 et:
