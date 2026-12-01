@@ -1,9 +1,10 @@
-"""Stage the pinned public Arch Erhai packages for repo-add."""
+"""Stage newer public Arch Erhai packages for repo-add."""
 
 import argparse
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import tarfile
@@ -12,24 +13,104 @@ import zipfile
 from pathlib import Path
 
 
-def indexed_filenames(database):
+UPSTREAM = "shaklow/arch-erhai"
+RELEASE_TAG = re.compile(r"erhai-packages-(device|kernel|mesa)-([1-9][0-9]*)-([1-9][0-9]*)")
+PACKAGE = re.compile(
+    r"([a-z0-9][a-z0-9_.+-]*)-((?:[0-9]+:)?[A-Za-z0-9_.+~]+-[0-9]+(?:\.[0-9]+)*)"
+    r"-(aarch64|any)\.pkg\.tar\.(?:xz|zst)"
+)
+
+
+def indexed_packages(database):
     if not database.is_file():
-        return set()
+        return {}
     with tarfile.open(database, "r:gz") as archive:
-        filenames = set()
+        packages = {}
         for member in archive:
             if member.isfile() and member.name.endswith("/desc"):
-                fields = archive.extractfile(member).read().decode().split("\n\n")
-                filenames.update(
-                    field.splitlines()[1] for field in fields if field.startswith("%FILENAME%\n")
-                )
-        return filenames
+                sections = archive.extractfile(member).read().decode().strip().split("\n\n")
+                fields = dict(section.split("\n", 1) for section in sections)
+                packages[fields["%NAME%"]] = fields
+        return packages
+
+
+def release_inputs(groups):
+    releases = {}
+    for page in range(1, 100):
+        url = f"https://api.github.com/repos/{UPSTREAM}/releases?per_page=100&page={page}"
+        entries = json.loads(subprocess.check_output(
+            ["curl", "-fsSL", "--retry", "3", "--max-time", "60", url]
+        ))
+        for release in entries:
+            tag = release["tag_name"]
+            match = RELEASE_TAG.fullmatch(tag)
+            if not match or release["draft"] or not release["prerelease"]:
+                continue
+            group, run, attempt = match.groups()
+            order = (int(run), int(attempt))
+            if group in groups and (group not in releases or order > releases[group][0]):
+                releases[group] = (order, release)
+        if len(entries) < 100:
+            break
+    else:
+        raise ValueError("Could not finish listing Arch Erhai releases")
+
+    inputs = {}
+    for group, (_, release) in releases.items():
+        tag = release["tag_name"]
+        manifest = json.loads(release["body"])
+        revision = manifest["revision"]
+        if revision != release["target_commitish"] or not re.fullmatch(r"[0-9a-f]{40}", revision):
+            raise ValueError(f"Unexpected source revision for {tag}")
+        asset, = (asset for asset in release["assets"] if asset["name"] == "packages.zip")
+        digest = asset.get("digest")
+        if asset["state"] != "uploaded" or not digest or not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
+            raise ValueError(f"Missing GitHub asset digest for {tag}")
+        inputs[group] = {
+            "packages": manifest["packages"],
+            "container": manifest.get("container"),
+            "sha256": digest.removeprefix("sha256:"),
+            "url": f"https://github.com/{UPSTREAM}/releases/download/{tag}/packages.zip",
+            "label": tag,
+        }
+    return inputs
+
+
+def package_set(group, artifact):
+    packages = {}
+    for filename in artifact["packages"]:
+        match = PACKAGE.fullmatch(filename)
+        if not match:
+            raise ValueError(f"Invalid package filename: {filename}")
+        name, version, architecture = match.groups()
+        if name in packages or (group != "device" and architecture != "aarch64"):
+            raise ValueError(f"Unexpected package in {group}: {filename}")
+        packages[name] = (filename, version, architecture)
+
+    names = set(packages)
+    if group == "mesa":
+        valid = names == {"mesa", "vulkan-freedreno", "vulkan-swrast", "vulkan-mesa-implicit-layers"}
+        valid = valid and artifact.get("container") == "erhai-mesa-a8xx-typed-ssbo-test-packages.tar"
+        valid = valid and len({version for _, version, _ in packages.values()}) == 1
+    elif group == "kernel":
+        meta = {"linux-erhai", "linux-erhai-headers"}
+        kernels = {name for name in names - meta
+                   if name.startswith("linux-erhai-") and not name.startswith("linux-erhai-headers-")}
+        valid = len(kernels) == 1 and names == meta | kernels | {
+            name.replace("linux-erhai-", "linux-erhai-headers-", 1) for name in kernels
+        }
+    else:
+        valid = bool(names) and all(name.startswith("erhai-") and not name.endswith("-local")
+                                    for name in names)
+    if not valid or (group != "mesa" and artifact.get("container")):
+        raise ValueError(f"Unexpected set of packages for {group}")
+    return packages
 
 
 def unpack_packages(archive, artifact, stage):
     packages = set(artifact["packages"])
     with zipfile.ZipFile(archive) as zipped:
-        if "container" not in artifact:
+        if not artifact.get("container"):
             names = zipped.namelist()
             if set(names) != packages or len(names) != len(packages):
                 raise ValueError(f"Unexpected ZIP contents in {archive.name}")
@@ -58,6 +139,59 @@ def unpack_packages(archive, artifact, stage):
         subprocess.run(["sha256sum", "--check", "--strict", "SHA256SUMS"], cwd=stage, check=True)
 
 
+def sha256(path):
+    with path.open("rb") as source:
+        return hashlib.file_digest(source, "sha256").hexdigest()
+
+
+def stage_packages(group, artifact, indexed, assets, output):
+    label = artifact["label"]
+    packages = package_set(group, artifact)
+    pending = {}
+    has_older_version = False
+    for name, (filename, version, architecture) in packages.items():
+        current = indexed.get(name)
+        if current:
+            order = int(subprocess.check_output(["vercmp", version, current["%VERSION%"]], text=True))
+            if order < 0:
+                has_older_version = True
+                continue
+            if order == 0:
+                published = current["%FILENAME%"]
+                if published not in assets or f"{published}.sig" not in assets:
+                    pending[name] = (published, current["%SHA256SUM%"])
+                continue
+        # GitHub can normalize punctuation in asset names. Preserve the epoch in .PKGINFO.
+        pending[name] = (filename.replace(":", "_"), None)
+
+    if not pending or (group != "device" and has_older_version):
+        print(f"{label}: no new eligible versions", flush=True)
+        return
+
+    with tempfile.TemporaryDirectory() as temp:
+        stage = Path(temp)
+        archive = stage / "packages.zip"
+        subprocess.run(
+            ["curl", "-fsSL", "--retry", "3", "--max-time", "120", "--output", archive, artifact["url"]],
+            check=True,
+        )
+        if sha256(archive) != artifact["sha256"]:
+            raise ValueError(f"SHA-256 mismatch for {label}")
+        unpack_packages(archive, artifact, stage)
+        for name, (published, expected_digest) in pending.items():
+            filename, version, architecture = packages[name]
+            package = stage / filename
+            metadata = subprocess.check_output(["bsdtar", "-xOf", package, ".PKGINFO"], text=True)
+            for field in (f"pkgname = {name}", f"pkgver = {version}", f"arch = {architecture}"):
+                if field not in metadata.splitlines():
+                    raise ValueError(f"Unexpected metadata in {filename}: missing {field}")
+            if expected_digest and sha256(package) != expected_digest:
+                raise ValueError(f"Cannot repair {published} from different bytes with the same version")
+        for name, (published, _) in pending.items():
+            shutil.move(stage / packages[name][0], output / published)
+        print(f"{label}: staged {len(pending)} packages", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("channel", choices=("main", "testing"))
@@ -68,35 +202,17 @@ def main():
     source = Path(__file__).resolve().parents[1] / "pkgs" / "erhai-artifacts.json"
     artifacts = json.loads(source.read_text())[args.channel]
     repo = os.environ["GITHUB_REPOSITORY"]
-    upstream = f"https://raw.githubusercontent.com/{repo}/refs/heads/erhai-build-inputs"
     assets = set(args.release_assets.read_text().splitlines())
-    indexed = indexed_filenames(args.database)
-    for artifact in artifacts:
-        # GitHub can normalize punctuation in asset names. The epoch stays in .PKGINFO.
-        published = {name: name.replace(":", "_") for name in artifact["packages"]}
-        if all(name in indexed and name in assets and f"{name}.sig" in assets
-               for name in published.values()):
-            print(f"Erhai artifact {artifact['artifact_id']} is already published", flush=True)
-            continue
-        with tempfile.TemporaryDirectory() as temp:
-            stage = Path(temp)
-            artifact_id = artifact["artifact_id"]
-            archive = stage / f"{artifact_id}.zip"
-            url = f"{upstream}/{archive.name}"
-            subprocess.run(
-                ["curl", "--fail", "--silent", "--show-error", "--location", "--retry", "3",
-                 "--max-time", "120", "--output", archive, url],
-                check=True,
-            )
-            with archive.open("rb") as downloaded:
-                actual = hashlib.file_digest(downloaded, "sha256").hexdigest()
-            if actual != artifact["sha256"]:
-                raise ValueError(f"SHA-256 mismatch for Erhai artifact {artifact_id}")
-            unpack_packages(archive, artifact, stage)
-            for package, filename in published.items():
-                # repo-add reads package metadata from these digest-verified archives.
-                shutil.move(stage / package, args.database.parent / filename)
-            print(f"Staged {len(published)} packages from Erhai artifact {artifact_id}", flush=True)
+    indexed = indexed_packages(args.database)
+    automatic_inputs = release_inputs({artifact["group"] for artifact in artifacts})
+    for pinned in artifacts:
+        group = pinned["group"]
+        artifact = automatic_inputs.get(group)
+        if artifact is None:
+            artifact_id = pinned["artifact_id"]
+            archive_branch = f"https://raw.githubusercontent.com/{repo}/refs/heads/erhai-build-inputs"
+            artifact = {**pinned, "url": f"{archive_branch}/{artifact_id}.zip", "label": str(artifact_id)}
+        stage_packages(group, artifact, indexed, assets, args.database.parent)
 
 
 if __name__ == "__main__":

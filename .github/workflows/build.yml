@@ -9,6 +9,11 @@ on:
       - 'scripts/stage-erhai.py'
   workflow_dispatch:
     inputs:
+      erhai_only:
+        description: 'Import Erhai packages without rebuilding this repository’s recipes'
+        required: false
+        default: false
+        type: boolean
       force_rebuild:
         description: 'Rebuild all packages even if already present in the release'
         required: false
@@ -28,37 +33,24 @@ env:
 
 jobs:
   build:
-    name: Publish ${{ matrix.release_tag }}
+    name: Publish ${{ matrix.channel == 'testing' && 'packages-erhai-testing-aarch64' || format('packages-{0}', matrix.arch) }}
     strategy:
       fail-fast: false
       matrix:
-        include:
+        arch: ${{ fromJSON(inputs.erhai_only && '["aarch64"]' || '["x86_64","aarch64"]') }}
+        channel: [main, testing]
+        exclude:
           - arch: x86_64
-            runner: ubuntu-latest
-            image: archlinux:base-devel
-            repo_name: myarchrepo
-            release_tag: packages-x86_64
-          - arch: aarch64
-            runner: ubuntu-24.04-arm
-            image: menci/archlinuxarm:base-devel
-            repo_name: myarchrepo
-            release_tag: packages-aarch64
-            erhai_channel: main
-          - arch: aarch64
-            runner: ubuntu-24.04-arm
-            image: menci/archlinuxarm:base-devel
-            repo_name: myarchrepo-erhai-testing
-            release_tag: packages-erhai-testing-aarch64
-            erhai_channel: testing
+            channel: testing
 
-    runs-on: ${{ matrix.runner }}
+    runs-on: ${{ matrix.arch == 'x86_64' && 'ubuntu-latest' || 'ubuntu-24.04-arm' }}
     concurrency:
-      group: publish-${{ matrix.release_tag }}
+      group: publish-${{ matrix.channel }}-${{ matrix.arch }}
     env:
-      REPO_NAME: ${{ matrix.repo_name }}
-      RELEASE_TAG: ${{ matrix.release_tag }}
+      REPO_NAME: ${{ matrix.channel == 'testing' && 'myarchrepo-erhai-testing' || 'myarchrepo' }}
+      RELEASE_TAG: ${{ matrix.channel == 'testing' && 'packages-erhai-testing-aarch64' || format('packages-{0}', matrix.arch) }}
     container:
-      image: ${{ matrix.image }}
+      image: ${{ matrix.arch == 'x86_64' && 'archlinux:base-devel' || 'menci/archlinuxarm:base-devel' }}
 
     steps:
       - name: Checkout repository
@@ -115,7 +107,7 @@ jobs:
           chown -R builder:builder "$GITHUB_WORKSPACE/repo_dist"
 
       - name: Build packages
-        if: matrix.erhai_channel != 'testing'
+        if: matrix.channel == 'main' && !inputs.erhai_only
         env:
           FORCE_REBUILD: ${{ inputs.force_rebuild == true }}
           TARGET_ARCH: ${{ matrix.arch }}
@@ -175,9 +167,9 @@ jobs:
           done
 
       - name: Stage Erhai ARM64 packages
-        if: matrix.erhai_channel
+        if: matrix.arch == 'aarch64'
         env:
-          ERHAI_CHANNEL: ${{ matrix.erhai_channel }}
+          ERHAI_CHANNEL: ${{ matrix.channel }}
         run: |
           sudo -Hu builder env GITHUB_REPOSITORY="$GITHUB_REPOSITORY" \
             python scripts/stage-erhai.py "$ERHAI_CHANNEL" \
@@ -222,9 +214,9 @@ jobs:
         if: steps.sign.outputs.updated == 'true'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ matrix.release_tag }}
-          name: Pacman Repository (${{ matrix.repo_name }}, ${{ matrix.arch }})
-          make_latest: ${{ matrix.erhai_channel == 'testing' && 'false' || 'legacy' }}
+          tag_name: ${{ env.RELEASE_TAG }}
+          name: Pacman Repository (${{ env.REPO_NAME }}, ${{ matrix.arch }})
+          make_latest: ${{ matrix.channel == 'testing' && 'false' || 'legacy' }}
           overwrite_files: true
           files: |
             repo_dist/*.pkg.tar.*
@@ -233,9 +225,9 @@ jobs:
         if: steps.sign.outputs.updated == 'true'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ matrix.release_tag }}
-          make_latest: ${{ matrix.erhai_channel == 'testing' && 'false' || 'legacy' }}
+          tag_name: ${{ env.RELEASE_TAG }}
+          make_latest: ${{ matrix.channel == 'testing' && 'false' || 'legacy' }}
           overwrite_files: true
           files: |
-            repo_dist/${{ matrix.repo_name }}.db*
-            repo_dist/${{ matrix.repo_name }}.files*
+            repo_dist/${{ env.REPO_NAME }}.db*
+            repo_dist/${{ env.REPO_NAME }}.files*

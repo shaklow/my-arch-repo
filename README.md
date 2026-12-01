@@ -63,12 +63,17 @@ sudo pacman -Syu myarchrepo-erhai-testing/{mesa,vulkan-freedreno,vulkan-swrast,v
 2. 推送到 `main` 分支后，GitHub Actions 会自动检测当前架构是否受支持、增量构建未发布版本的包、使用 GPG 签名并更新 `packages-x86_64` / `packages-aarch64` Release。
 3. 如需重新编译 `pkgs/` 下已有的 PKGBUILD，可在 GitHub Actions 页面手动触发工作流并勾选 `force_rebuild`。
 
-Erhai 包从成功的 Arch Erhai ARM64 构建导入。下载原始 Actions ZIP，核对 GitHub 记录的 SHA-256，
-并以 `<artifact ID>.zip` 的文件名提交到 [构建归档分支](https://github.com/shaklow/my-arch-repo/tree/erhai-build-inputs)。
-更新 [产物清单](pkgs/erhai-artifacts.json) 中对应的 ID、ZIP SHA-256 和包名列表，再推送 `main`。
-Actions 校验 ZIP 后签名，并把测试 Mesa 和其余设备包发布到各自的索引。已经进入索引且仍有包文件和签名的版本会跳过导入。
+## Arch Erhai 自动更新
 
-当前包的对应源码与构建记录见 [设备包构建](https://github.com/shaklow/arch-erhai/actions/runs/46530016073)、
+`arch-erhai` 分支上的 ARM64 设备包、内核或 Mesa 构建通过后，会公开构建归档并触发此仓库的 Actions。
+导入流程校验归档的 SHA-256、包名和架构，只发布更新版本。设备包和内核进入 `packages-aarch64`，
+专用 Mesa 进入独立测试源。修改包内容时，在 Arch Erhai 中递增 `pkgver` 或 `pkgrel`。
+
+跨仓库触发使用 `arch-erhai` 中的 `ERHAI_REPO_DISPATCH_TOKEN`。该令牌只需对本仓库拥有 **Actions: Read and write**。
+令牌到期或触发失败时，可在此仓库的 Actions 手动运行 **Build and Release Pacman Repo** 并勾选 `erhai_only`。
+各类包首次自动发布前，仍使用仓库中锁定的初始归档。[初始产物清单](pkgs/erhai-artifacts.json) · [导入工作流](https://github.com/shaklow/my-arch-repo/actions/workflows/build.yml)
+
+初始版本的源码与构建记录见 [设备包构建](https://github.com/shaklow/arch-erhai/actions/runs/46530016073)、
 [内核打包](https://github.com/shaklow/arch-erhai/actions/runs/46395287504)、
 [内核源码](https://github.com/shaklow/linux-erhai/tree/erhai/arch-7.2.15) 和
 [Mesa 构建](https://github.com/shaklow/arch-erhai/actions/runs/46416426562)。

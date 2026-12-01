@@ -1,6 +1,7 @@
 {
   "main": [
     {
+      "group": "device",
       "artifact_id": 15429854792,
       "sha256": "ebc0add47a9999f27c5ffa21487b828cf65ec6e1d4190784accbb08df8be35e9",
       "packages": [
@@ -16,6 +17,7 @@
       ]
     },
     {
+      "group": "kernel",
       "artifact_id": 15366050542,
       "sha256": "eeb65b985d5434eedeb84fc155750ce9cb89aaba82d62f5d5e5cc7a18dec2d64",
       "packages": [
@@ -28,6 +30,7 @@
   ],
   "testing": [
     {
+      "group": "mesa",
       "artifact_id": 15377958482,
       "sha256": "3b0faff8c3be00dca0627614a6bcda8dadf6c6cd7c8034f2864db1e8845059d2",
       "container": "erhai-mesa-a8xx-typed-ssbo-test-packages.tar",
