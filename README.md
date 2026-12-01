@@ -63,9 +63,10 @@ sudo pacman -Syu myarchrepo-erhai-testing/{mesa,vulkan-freedreno,vulkan-swrast,v
 2. 推送到 `main` 分支后，GitHub Actions 会自动检测当前架构是否受支持、增量构建未发布版本的包、使用 GPG 签名并更新 `packages-x86_64` / `packages-aarch64` Release。
 3. 如需重新编译 `pkgs/` 下已有的 PKGBUILD，可在 GitHub Actions 页面手动触发工作流并勾选 `force_rebuild`。
 
-Erhai 包从成功的 Arch Erhai ARM64 构建导入。更新 [产物清单](pkgs/erhai-artifacts.json) 中对应的
-artifact ID、ZIP SHA-256 和包名列表，再推送 `main`。Actions 校验 ZIP 后签名，并把测试 Mesa
-和其余设备包发布到各自的索引。已经进入索引且仍有包文件和签名的版本会跳过导入。
+Erhai 包从成功的 Arch Erhai ARM64 构建导入。下载原始 Actions ZIP，核对 GitHub 记录的 SHA-256，
+并以 `<artifact ID>.zip` 的文件名提交到 [构建归档分支](https://github.com/shaklow/my-arch-repo/tree/erhai-build-inputs)。
+更新 [产物清单](pkgs/erhai-artifacts.json) 中对应的 ID、ZIP SHA-256 和包名列表，再推送 `main`。
+Actions 校验 ZIP 后签名，并把测试 Mesa 和其余设备包发布到各自的索引。已经进入索引且仍有包文件和签名的版本会跳过导入。
 
 当前包的对应源码与构建记录见 [设备包构建](https://github.com/shaklow/arch-erhai/actions/runs/46530016073)、
 [内核打包](https://github.com/shaklow/arch-erhai/actions/runs/46395287504)、

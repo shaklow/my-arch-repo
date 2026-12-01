@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import os
 import shutil
 import subprocess
 import tarfile
@@ -29,7 +30,8 @@ def unpack_packages(archive, artifact, stage):
     packages = set(artifact["packages"])
     with zipfile.ZipFile(archive) as zipped:
         if "container" not in artifact:
-            if set(zipped.namelist()) != packages:
+            names = zipped.namelist()
+            if set(names) != packages or len(names) != len(packages):
                 raise ValueError(f"Unexpected ZIP contents in {archive.name}")
             for package in packages:
                 with zipped.open(package) as source, (stage / package).open("xb") as target:
@@ -65,6 +67,8 @@ def main():
 
     source = Path(__file__).resolve().parents[1] / "pkgs" / "erhai-artifacts.json"
     artifacts = json.loads(source.read_text())[args.channel]
+    repo = os.environ["GITHUB_REPOSITORY"]
+    upstream = f"https://raw.githubusercontent.com/{repo}/refs/heads/erhai-build-inputs"
     assets = set(args.release_assets.read_text().splitlines())
     indexed = indexed_filenames(args.database)
     for artifact in artifacts:
@@ -78,7 +82,7 @@ def main():
             stage = Path(temp)
             artifact_id = artifact["artifact_id"]
             archive = stage / f"{artifact_id}.zip"
-            url = f"https://api.github.com/repos/shaklow/arch-erhai/actions/artifacts/{artifact_id}/zip"
+            url = f"{upstream}/{archive.name}"
             subprocess.run(
                 ["curl", "--fail", "--silent", "--show-error", "--location", "--retry", "3",
                  "--max-time", "120", "--output", archive, url],

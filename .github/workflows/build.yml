@@ -179,7 +179,8 @@ jobs:
         env:
           ERHAI_CHANNEL: ${{ matrix.erhai_channel }}
         run: |
-          sudo -Hu builder python scripts/stage-erhai.py "$ERHAI_CHANNEL" \
+          sudo -Hu builder env GITHUB_REPOSITORY="$GITHUB_REPOSITORY" \
+            python scripts/stage-erhai.py "$ERHAI_CHANNEL" \
             "repo_dist/$REPO_NAME.db.tar.gz" /tmp/existing_assets.txt
 
       - name: Sign packages and update repo database
