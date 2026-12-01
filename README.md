@@ -5,6 +5,7 @@
 ## 已收录软件包
 
 - `arm-compiler-for-embedded` (`6.24`): Arm Compiler for Embedded (`armclang`)，支持 `x86_64` 与 `aarch64`（Arch Linux / Arch Linux ARM）。
+- `fluent-serial-assistant`（仅 `x86_64`）：串口调试助手，支持波形、图像、多会话画布和 MCP。[Fluent Serial Assistant](https://github.com/shaklow/FluentSerialAssistant)
 - Arch Erhai（仅 `aarch64`）收录 `erhai-device`、`erhai-cover`、`erhai-tuned`、`erhai-zram`、`erhai-audio`、`erhai-iris-vaapi`、`erhai-sensors`、`erhai-sddm` 和 `erhai-boot`，以及 `linux-erhai`、`linux-erhai-headers` 和对应版本的内核包。适用设备为 OnePlus Pad 2 Pro OPD2413。[Arch Erhai](https://github.com/shaklow/arch-erhai/tree/arch-erhai)
 
 ## 客户端配置
@@ -62,6 +63,12 @@ sudo pacman -Syu myarchrepo-erhai-testing/{mesa,vulkan-freedreno,vulkan-swrast,v
 1. 在 `pkgs/<pkg-name>/` 下放置 `PKGBUILD`（以及 `.SRCINFO`、`.install` 等文件）。
 2. 推送到 `main` 分支后，GitHub Actions 会自动检测当前架构是否受支持、增量构建未发布版本的包、使用 GPG 签名并更新 `packages-x86_64` / `packages-aarch64` Release。
 3. 如需重新编译 `pkgs/` 下已有的 PKGBUILD，可在 GitHub Actions 页面手动触发工作流并勾选 `force_rebuild`。
+
+## Fluent Serial Assistant 自动更新
+
+上游 `main` 的 Arch 构建和安装检查通过后，会发布 x86_64 输入包。本仓库每半小时检查新包，核对构建来源、SHA-256、包名、版本和架构，再用本仓库的密钥签名并更新 `packages-x86_64`。需要立即导入时，可在 Actions 中运行 **Build and Release Pacman Repo** 并勾选 `fluentserial_only`。[上游构建](https://github.com/shaklow/FluentSerialAssistant/actions/workflows/archlinux.yml) · [导入工作流](https://github.com/shaklow/my-arch-repo/actions/workflows/build.yml)
+
+配置好本源后，用 `sudo pacman -Syu myarchrepo/fluent-serial-assistant` 安装或升级。
 
 ## Arch Erhai 自动更新
 

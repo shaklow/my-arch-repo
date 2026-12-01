@@ -7,8 +7,16 @@ on:
       - 'pkgs/**'
       - '.github/workflows/build.yml'
       - 'scripts/stage-erhai.py'
+      - 'scripts/stage-fluentserial.py'
+  schedule:
+    - cron: '17,47 * * * *'
   workflow_dispatch:
     inputs:
+      fluentserial_only:
+        description: 'Import the latest tested Fluent Serial Assistant package'
+        required: false
+        default: false
+        type: boolean
       erhai_only:
         description: 'Import Erhai packages without rebuilding this repository’s recipes'
         required: false
@@ -37,7 +45,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        arch: ${{ fromJSON(inputs.erhai_only && '["aarch64"]' || '["x86_64","aarch64"]') }}
+        arch: ${{ fromJSON((github.event_name == 'schedule' || inputs.fluentserial_only) && '["x86_64"]' || inputs.erhai_only && '["aarch64"]' || '["x86_64","aarch64"]') }}
         channel: [main, testing]
         exclude:
           - arch: x86_64
@@ -107,7 +115,7 @@ jobs:
           chown -R builder:builder "$GITHUB_WORKSPACE/repo_dist"
 
       - name: Build packages
-        if: matrix.channel == 'main' && !inputs.erhai_only
+        if: matrix.channel == 'main' && !inputs.erhai_only && !inputs.fluentserial_only && github.event_name != 'schedule'
         env:
           FORCE_REBUILD: ${{ inputs.force_rebuild == true }}
           TARGET_ARCH: ${{ matrix.arch }}
@@ -173,6 +181,12 @@ jobs:
         run: |
           sudo -Hu builder env GITHUB_REPOSITORY="$GITHUB_REPOSITORY" \
             python scripts/stage-erhai.py "$ERHAI_CHANNEL" \
+            "repo_dist/$REPO_NAME.db.tar.gz" /tmp/existing_assets.txt
+
+      - name: Stage Fluent Serial Assistant x86_64
+        if: matrix.arch == 'x86_64' && matrix.channel == 'main'
+        run: |
+          sudo -Hu builder python scripts/stage-fluentserial.py \
             "repo_dist/$REPO_NAME.db.tar.gz" /tmp/existing_assets.txt
 
       - name: Sign packages and update repo database
