@@ -6,6 +6,7 @@ on:
     paths:
       - 'pkgs/**'
       - '.github/workflows/build.yml'
+      - 'scripts/stage-erhai.py'
   workflow_dispatch:
     inputs:
       force_rebuild:
@@ -17,13 +18,17 @@ on:
 permissions:
   contents: write
 
+defaults:
+  run:
+    shell: bash
+
 env:
-  REPO_NAME: myarchrepo
   PACKAGER: 'myarchrepo <121038637+shaklow@users.noreply.github.com>'
+  SIGNING_KEY: 38E378A8C6A8B675A7409D975E6CB40C1A5C6EF8
 
 jobs:
   build:
-    name: Build (${{ matrix.arch }})
+    name: Publish ${{ matrix.release_tag }}
     strategy:
       fail-fast: false
       matrix:
@@ -31,11 +36,27 @@ jobs:
           - arch: x86_64
             runner: ubuntu-latest
             image: archlinux:base-devel
+            repo_name: myarchrepo
+            release_tag: packages-x86_64
           - arch: aarch64
             runner: ubuntu-24.04-arm
             image: menci/archlinuxarm:base-devel
+            repo_name: myarchrepo
+            release_tag: packages-aarch64
+            erhai_channel: main
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+            image: menci/archlinuxarm:base-devel
+            repo_name: myarchrepo-erhai-testing
+            release_tag: packages-erhai-testing-aarch64
+            erhai_channel: testing
 
     runs-on: ${{ matrix.runner }}
+    concurrency:
+      group: publish-${{ matrix.release_tag }}
+    env:
+      REPO_NAME: ${{ matrix.repo_name }}
+      RELEASE_TAG: ${{ matrix.release_tag }}
     container:
       image: ${{ matrix.image }}
 
@@ -49,7 +70,7 @@ jobs:
           sed -i 's/^#DisableSandbox/DisableSandbox/' /etc/pacman.conf
           pacman-key --init
           pacman-key --populate
-          pacman -Syu --noconfirm git sudo gnupg jq curl
+          pacman -Syu --noconfirm git sudo gnupg jq curl python
 
           if ! id -u builder >/dev/null 2>&1; then
             useradd -m builder
@@ -58,28 +79,19 @@ jobs:
           chmod 440 /etc/sudoers.d/builder
           chown -R builder:builder "$GITHUB_WORKSPACE"
 
-      - name: Import GPG Key
-        env:
-          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
-        run: |
-          if [ -n "$GPG_PRIVATE_KEY" ]; then
-            sudo -Hu builder mkdir -p /home/builder/.gnupg
-            chmod 700 /home/builder/.gnupg
-            printf '%s\n' 'allow-loopback-pinentry' > /home/builder/.gnupg/gpg-agent.conf
-            chown builder:builder /home/builder/.gnupg/gpg-agent.conf
-            echo "$GPG_PRIVATE_KEY" | base64 -d | sudo -Hu builder env GNUPGHOME=/home/builder/.gnupg gpg --batch --import
-            sudo -Hu builder env GNUPGHOME=/home/builder/.gnupg gpg --list-secret-keys
-          fi
-
       - name: Fetch existing database from GitHub Release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          RELEASE_TAG: packages-${{ matrix.arch }}
         run: |
           mkdir -p "$GITHUB_WORKSPACE/repo_dist"
-          rm -f /tmp/existing_assets.txt
-          RELEASE_JSON=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" \
-            "https://api.github.com/repos/${{ github.repository }}/releases/tags/$RELEASE_TAG")
+          status=$(curl -sS -o /tmp/release.json -w '%{http_code}' \
+            -H "Authorization: Bearer $GITHUB_TOKEN" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/tags/$RELEASE_TAG")
+          case "$status" in
+            200) RELEASE_JSON=$(cat /tmp/release.json) ;;
+            404) RELEASE_JSON='{"assets":[]}' ;;
+            *) echo "Fetching $RELEASE_TAG returned HTTP $status"; exit 1 ;;
+          esac
           echo "$RELEASE_JSON" | jq -r '.assets[]?.name // empty' > /tmp/existing_assets.txt
           ASSETS=$(echo "$RELEASE_JSON" | jq -r '.assets[]?.browser_download_url // empty')
           for url in $ASSETS; do
@@ -90,16 +102,25 @@ jobs:
                 ;;
             esac
           done
+          keyring=$(mktemp -d)
+          gpg --homedir "$keyring" --batch --import myarchrepo.gpg
+          gpg --homedir "$keyring" --batch --export "$SIGNING_KEY" > "$keyring/repo.gpg"
+          test -s "$keyring/repo.gpg"
+          for index in db files; do
+            file="$GITHUB_WORKSPACE/repo_dist/$REPO_NAME.$index.tar.gz"
+            if [ -f "$file" ]; then
+              gpgv --keyring "$keyring/repo.gpg" "$file.sig" "$file"
+            fi
+          done
           chown -R builder:builder "$GITHUB_WORKSPACE/repo_dist"
 
       - name: Build packages
-        id: build_pkgs
+        if: matrix.erhai_channel != 'testing'
         env:
           FORCE_REBUILD: ${{ inputs.force_rebuild == true }}
           TARGET_ARCH: ${{ matrix.arch }}
         run: |
           shopt -s nullglob
-          built_count=0
           for pkg_dir in pkgs/*; do
             [ -f "$pkg_dir/PKGBUILD" ] || continue
             echo "::group::Checking $pkg_dir"
@@ -128,7 +149,8 @@ jobs:
             else
               for pkg_path in "${expected_pkgs[@]}"; do
                 pkg_file=$(basename "$pkg_path")
-                if ! grep -Fxq "$pkg_file" /tmp/existing_assets.txt 2>/dev/null; then
+                if ! grep -Fxq "$pkg_file" /tmp/existing_assets.txt ||
+                   ! grep -Fxq "$pkg_file.sig" /tmp/existing_assets.txt; then
                   need_build=true
                   break
                 fi
@@ -146,35 +168,44 @@ jobs:
             sudo -Hu builder env PACKAGER="$PACKAGER" PKGEXT='.pkg.tar.zst' makepkg -sc --noconfirm
             for pkg_file in *.pkg.tar.zst; do
               mv "$pkg_file" "$GITHUB_WORKSPACE/repo_dist/"
-              built_count=$((built_count + 1))
             done
 
             popd >/dev/null
             echo "::endgroup::"
           done
-          echo "built_count=$built_count" >> "$GITHUB_OUTPUT"
+
+      - name: Stage Erhai ARM64 packages
+        if: matrix.erhai_channel
+        env:
+          ERHAI_CHANNEL: ${{ matrix.erhai_channel }}
+        run: |
+          sudo -Hu builder python scripts/stage-erhai.py "$ERHAI_CHANNEL" \
+            "repo_dist/$REPO_NAME.db.tar.gz" /tmp/existing_assets.txt
 
       - name: Sign packages and update repo database
-        if: steps.build_pkgs.outputs.built_count != '0'
+        id: sign
         env:
           GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
         run: |
           cd "$GITHUB_WORKSPACE/repo_dist"
           shopt -s nullglob
-          pkgs=(*.pkg.tar.zst)
+          pkgs=(*.pkg.tar.zst *.pkg.tar.xz)
           if [ "${#pkgs[@]}" -eq 0 ]; then
             echo "No built packages found."
             exit 0
           fi
 
-          if [ -n "$GPG_PRIVATE_KEY" ]; then
-            for pkg in "${pkgs[@]}"; do
-              sudo -Hu builder env GNUPGHOME=/home/builder/.gnupg gpg --batch --yes --no-armor --detach-sign "$pkg"
-            done
-            sudo -Hu builder env GNUPGHOME=/home/builder/.gnupg repo-add -s -R --include-sigs "${REPO_NAME}.db.tar.gz" "${pkgs[@]}"
-          else
-            sudo -Hu builder repo-add -R "${REPO_NAME}.db.tar.gz" "${pkgs[@]}"
-          fi
+          : "${GPG_PRIVATE_KEY:?The repository signing secret GPG_PRIVATE_KEY is required}"
+          export GNUPGHOME
+          GNUPGHOME=$(mktemp -d)
+          trap 'rm -rf -- "$GNUPGHOME"' EXIT
+          printf '%s' "$GPG_PRIVATE_KEY" | base64 -d | gpg --batch --import
+          unset GPG_PRIVATE_KEY
+          gpg --batch --list-secret-keys "$SIGNING_KEY" >/dev/null
+          for pkg in "${pkgs[@]}"; do
+            gpg --batch --yes --no-armor --local-user "$SIGNING_KEY" --detach-sign "$pkg"
+          done
+          repo-add -s -k "$SIGNING_KEY" --include-sigs "${REPO_NAME}.db.tar.gz" "${pkgs[@]}"
 
           rm -f *.old *.old.sig
           for link in "${REPO_NAME}.db" "${REPO_NAME}.db.sig" "${REPO_NAME}.files" "${REPO_NAME}.files.sig"; do
@@ -184,13 +215,26 @@ jobs:
               cp "$target" "$link"
             fi
           done
+          echo 'updated=true' >> "$GITHUB_OUTPUT"
 
-      - name: Upload to GitHub Releases
-        if: steps.build_pkgs.outputs.built_count != '0'
+      - name: Upload signed packages to GitHub Releases
+        if: steps.sign.outputs.updated == 'true'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: packages-${{ matrix.arch }}
-          name: Pacman Repository (${{ matrix.arch }})
+          tag_name: ${{ matrix.release_tag }}
+          name: Pacman Repository (${{ matrix.repo_name }}, ${{ matrix.arch }})
+          make_latest: ${{ matrix.erhai_channel == 'testing' && 'false' || 'legacy' }}
           overwrite_files: true
           files: |
-            repo_dist/*
+            repo_dist/*.pkg.tar.*
+
+      - name: Publish pacman indexes
+        if: steps.sign.outputs.updated == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ matrix.release_tag }}
+          make_latest: ${{ matrix.erhai_channel == 'testing' && 'false' || 'legacy' }}
+          overwrite_files: true
+          files: |
+            repo_dist/${{ matrix.repo_name }}.db*
+            repo_dist/${{ matrix.repo_name }}.files*

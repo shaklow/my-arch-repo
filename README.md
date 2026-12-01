@@ -5,6 +5,7 @@
 ## 已收录软件包
 
 - `arm-compiler-for-embedded` (`6.24`): Arm Compiler for Embedded (`armclang`)，支持 `x86_64` 与 `aarch64`（Arch Linux / Arch Linux ARM）。
+- Arch Erhai（仅 `aarch64`）收录 `erhai-device`、`erhai-cover`、`erhai-tuned`、`erhai-zram`、`erhai-audio`、`erhai-iris-vaapi`、`erhai-sensors`、`erhai-sddm` 和 `erhai-boot`，以及 `linux-erhai`、`linux-erhai-headers` 和对应版本的内核包。适用设备为 OnePlus Pad 2 Pro OPD2413。[Arch Erhai](https://github.com/shaklow/arch-erhai/tree/arch-erhai)
 
 ## 客户端配置
 
@@ -32,8 +33,41 @@ sudo pacman -Syu
 sudo pacman -S arm-compiler-for-embedded
 ```
 
+Arch Erhai 用户可按需安装相应设备包。安装后通过 `sudo pacman -Syu` 原地更新。
+固件、传感器 ROM 配置和单台设备的校准数据需本地导入。内核包包含匹配的 DTB，
+启动和回退需先按项目文档配置 UKI 和 rEFInd。[设备包安装](https://github.com/shaklow/arch-erhai/blob/arch-erhai/docs/package-migration.md) · [内核与回退](https://github.com/shaklow/arch-erhai/blob/arch-erhai/docs/uki.md#kernel-packages-and-rollback)
+
+### Erhai Mesa 测试源
+
+仅在 OPD2413 上测试专用 Mesa 时，把以下条目放在 `[extra]` 之前，沿用上面导入的签名公钥。
+此源内的四个包要在同一次事务内更新。
+
+```ini
+[myarchrepo-erhai-testing]
+SigLevel = Required DatabaseRequired
+Server = https://github.com/shaklow/my-arch-repo/releases/download/packages-erhai-testing-$arch
+```
+
+```bash
+sudo pacman -Syu myarchrepo-erhai-testing/{mesa,vulkan-freedreno,vulkan-swrast,vulkan-mesa-implicit-layers}
+```
+
+回到标准驱动时，删除整个测试源条目，再运行
+`sudo pacman -Syu extra/{mesa,vulkan-freedreno,vulkan-swrast,vulkan-mesa-implicit-layers}`。
+在使用测试源期间，该源中的 Mesa 套件优先于 `[extra]`。候选版通过 ARM64 离线测试，
+设备渲染和性能仍待实机验证。[Mesa 候选版记录](https://github.com/shaklow/arch-erhai/blob/arch-erhai/docs/mesa-audit.md#a8xx-exact-width-ssbo-candidate)
+
 ## 新增或更新软件包
 
 1. 在 `pkgs/<pkg-name>/` 下放置 `PKGBUILD`（以及 `.SRCINFO`、`.install` 等文件）。
 2. 推送到 `main` 分支后，GitHub Actions 会自动检测当前架构是否受支持、增量构建未发布版本的包、使用 GPG 签名并更新 `packages-x86_64` / `packages-aarch64` Release。
-3. 如需强制全量重编，可在 GitHub Actions 页面手动触发工作流并勾选 `force_rebuild`。
+3. 如需重新编译 `pkgs/` 下已有的 PKGBUILD，可在 GitHub Actions 页面手动触发工作流并勾选 `force_rebuild`。
+
+Erhai 包从成功的 Arch Erhai ARM64 构建导入。更新 [产物清单](pkgs/erhai-artifacts.json) 中对应的
+artifact ID、ZIP SHA-256 和包名列表，再推送 `main`。Actions 校验 ZIP 后签名，并把测试 Mesa
+和其余设备包发布到各自的索引。已经进入索引且仍有包文件和签名的版本会跳过导入。
+
+当前包的对应源码与构建记录见 [设备包构建](https://github.com/shaklow/arch-erhai/actions/runs/46530016073)、
+[内核打包](https://github.com/shaklow/arch-erhai/actions/runs/46395287504)、
+[内核源码](https://github.com/shaklow/linux-erhai/tree/erhai/arch-7.2.15) 和
+[Mesa 构建](https://github.com/shaklow/arch-erhai/actions/runs/46416426562)。

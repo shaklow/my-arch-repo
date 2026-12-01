@@ -1,0 +1,42 @@
+{
+  "main": [
+    {
+      "artifact_id": 15429854792,
+      "sha256": "ebc0add47a9999f27c5ffa21487b828cf65ec6e1d4190784accbb08df8be35e9",
+      "packages": [
+        "erhai-audio-0.7.0-1-any.pkg.tar.xz",
+        "erhai-boot-0.1.0-1-aarch64.pkg.tar.xz",
+        "erhai-cover-0.7.0-2-any.pkg.tar.xz",
+        "erhai-device-0.7.0-1-any.pkg.tar.xz",
+        "erhai-iris-vaapi-0.4.0-1-aarch64.pkg.tar.xz",
+        "erhai-sddm-0.1.0-2-any.pkg.tar.xz",
+        "erhai-sensors-0.7.0-1-aarch64.pkg.tar.xz",
+        "erhai-tuned-0.7.0-1-any.pkg.tar.xz",
+        "erhai-zram-0.7.0-1-any.pkg.tar.xz"
+      ]
+    },
+    {
+      "artifact_id": 15366050542,
+      "sha256": "eeb65b985d5434eedeb84fc155750ce9cb89aaba82d62f5d5e5cc7a18dec2d64",
+      "packages": [
+        "linux-erhai-7.2.15-1-aarch64.pkg.tar.xz",
+        "linux-erhai-7.2.15-erhai-dev-arch-erhai-7.2.15-1-aarch64.pkg.tar.xz",
+        "linux-erhai-headers-7.2.15-1-aarch64.pkg.tar.xz",
+        "linux-erhai-headers-7.2.15-erhai-dev-arch-erhai-7.2.15-1-aarch64.pkg.tar.xz"
+      ]
+    }
+  ],
+  "testing": [
+    {
+      "artifact_id": 15377958482,
+      "sha256": "3b0faff8c3be00dca0627614a6bcda8dadf6c6cd7c8034f2864db1e8845059d2",
+      "container": "erhai-mesa-a8xx-typed-ssbo-test-packages.tar",
+      "packages": [
+        "mesa-1:26.3.1-3.3-aarch64.pkg.tar.xz",
+        "vulkan-freedreno-1:26.3.1-3.3-aarch64.pkg.tar.xz",
+        "vulkan-mesa-implicit-layers-1:26.3.1-3.3-aarch64.pkg.tar.xz",
+        "vulkan-swrast-1:26.3.1-3.3-aarch64.pkg.tar.xz"
+      ]
+    }
+  ]
+}
