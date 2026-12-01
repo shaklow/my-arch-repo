@@ -14,6 +14,11 @@ from pathlib import Path
 
 
 UPSTREAM = "shaklow/arch-erhai"
+SOURCE_WORKFLOWS = {
+    "device": {".github/workflows/build-rootfs.yml"},
+    "kernel": {".github/workflows/build-kernel.yml", ".github/workflows/package-kernel.yml"},
+    "mesa": {".github/workflows/build-mesa.yml"},
+}
 RELEASE_TAG = re.compile(r"erhai-packages-(device|kernel|mesa)-([1-9][0-9]*)-([1-9][0-9]*)")
 PACKAGE = re.compile(
     r"([a-z0-9][a-z0-9_.+-]*)-((?:[0-9]+:)?[A-Za-z0-9_.+~]+-[0-9]+(?:\.[0-9]+)*)"
@@ -34,13 +39,17 @@ def indexed_packages(database):
         return packages
 
 
+def github_json(path):
+    url = f"https://api.github.com/repos/{UPSTREAM}/{path}"
+    return json.loads(subprocess.check_output(
+        ["curl", "-fsSL", "--retry", "3", "--max-time", "60", url]
+    ))
+
+
 def release_inputs(groups):
     releases = {}
     for page in range(1, 100):
-        url = f"https://api.github.com/repos/{UPSTREAM}/releases?per_page=100&page={page}"
-        entries = json.loads(subprocess.check_output(
-            ["curl", "-fsSL", "--retry", "3", "--max-time", "60", url]
-        ))
+        entries = github_json(f"releases?per_page=100&page={page}")
         for release in entries:
             tag = release["tag_name"]
             match = RELEASE_TAG.fullmatch(tag)
@@ -56,11 +65,20 @@ def release_inputs(groups):
         raise ValueError("Could not finish listing Arch Erhai releases")
 
     inputs = {}
-    for group, (_, release) in releases.items():
+    for group, ((run_id, _), release) in releases.items():
         tag = release["tag_name"]
         manifest = json.loads(release["body"])
         revision = manifest["revision"]
-        if revision != release["target_commitish"] or not re.fullmatch(r"[0-9a-f]{40}", revision):
+        build_run = manifest.get("build_run", run_id)
+        if type(build_run) is not int or build_run < 1:
+            raise ValueError(f"Invalid build run ID for {tag}")
+        run = github_json(f"actions/runs/{build_run}")
+        if (not re.fullmatch(r"[0-9a-f]{40}", revision)
+            or run["head_sha"] != revision
+            or run["head_branch"] != "arch-erhai"
+            or run["head_repository"]["full_name"] != UPSTREAM
+            or run["event"] not in {"push", "workflow_dispatch"}
+            or run["path"] not in SOURCE_WORKFLOWS[group]):
             raise ValueError(f"Unexpected source revision for {tag}")
         asset, = (asset for asset in release["assets"] if asset["name"] == "packages.zip")
         digest = asset.get("digest")
