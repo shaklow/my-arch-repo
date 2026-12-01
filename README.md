@@ -66,7 +66,7 @@ sudo pacman -Syu myarchrepo-erhai-testing/{mesa,vulkan-freedreno,vulkan-swrast,v
 
 ## Fluent Serial Assistant 自动更新
 
-上游 `main` 的 Arch 构建和安装检查通过后，会发布 x86_64 输入包。本仓库每半小时检查新包，核对构建来源、SHA-256、包名、版本和架构，再用本仓库的密钥签名并更新 `packages-x86_64`。需要立即导入时，可在 Actions 中运行 **Build and Release Pacman Repo** 并勾选 `fluentserial_only`。[上游构建](https://github.com/shaklow/FluentSerialAssistant/actions/workflows/archlinux.yml) · [导入工作流](https://github.com/shaklow/my-arch-repo/actions/workflows/build.yml)
+上游 `main` 的 Arch 构建和安装检查通过并发布 x86_64 输入包后，会用 `ERHAI_REPO_DISPATCH_TOKEN` 触发本仓库导入。本仓库核对构建来源、SHA-256、包名、版本和架构，再使用现有密钥签名并更新 `packages-x86_64`。如需重试，可在 Actions 中运行 **Build and Release Pacman Repo** 并勾选 `fluentserial_only`。[上游触发工作流](https://github.com/shaklow/FluentSerialAssistant/actions/workflows/dispatch-myarchrepo.yml) · [导入工作流](https://github.com/shaklow/my-arch-repo/actions/workflows/build.yml)
 
 配置好本源后，用 `sudo pacman -Syu myarchrepo/fluent-serial-assistant` 安装或升级。
 

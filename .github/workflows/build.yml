@@ -8,8 +8,6 @@ on:
       - '.github/workflows/build.yml'
       - 'scripts/stage-erhai.py'
       - 'scripts/stage-fluentserial.py'
-  schedule:
-    - cron: '17,47 * * * *'
   workflow_dispatch:
     inputs:
       fluentserial_only:
@@ -45,7 +43,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        arch: ${{ fromJSON((github.event_name == 'schedule' || inputs.fluentserial_only) && '["x86_64"]' || inputs.erhai_only && '["aarch64"]' || '["x86_64","aarch64"]') }}
+        arch: ${{ fromJSON(inputs.fluentserial_only && '["x86_64"]' || inputs.erhai_only && '["aarch64"]' || '["x86_64","aarch64"]') }}
         channel: [main, testing]
         exclude:
           - arch: x86_64
@@ -115,7 +113,7 @@ jobs:
           chown -R builder:builder "$GITHUB_WORKSPACE/repo_dist"
 
       - name: Build packages
-        if: matrix.channel == 'main' && !inputs.erhai_only && !inputs.fluentserial_only && github.event_name != 'schedule'
+        if: matrix.channel == 'main' && !inputs.erhai_only && !inputs.fluentserial_only
         env:
           FORCE_REBUILD: ${{ inputs.force_rebuild == true }}
           TARGET_ARCH: ${{ matrix.arch }}
