@@ -6,10 +6,16 @@ on:
     paths:
       - 'pkgs/**'
       - '.github/workflows/build.yml'
-      - 'scripts/stage-erhai.py'
-      - 'scripts/stage-fluentserial.py'
+      - 'scripts/*.py'
+  schedule:
+    - cron: '23 */6 * * *'
   workflow_dispatch:
     inputs:
+      github_releases_only:
+        description: 'Import the configured GitHub Release packages'
+        required: false
+        default: false
+        type: boolean
       fluentserial_only:
         description: 'Import the latest tested Fluent Serial Assistant package'
         required: false
@@ -38,13 +44,33 @@ env:
   SIGNING_KEY: 38E378A8C6A8B675A7409D975E6CB40C1A5C6EF8
 
 jobs:
+  release_targets:
+    if: github.event_name == 'schedule' || inputs.github_releases_only
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      arches: ${{ steps.targets.outputs.arches }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read architectures from the release source list
+        id: targets
+        run: |
+          arches=$(jq -ce '
+            map(.arch) | unique |
+            if all(. == "aarch64" or . == "x86_64") then . else error("unsupported architecture") end
+          ' pkgs/github-releases.json)
+          echo "arches=$arches" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: release_targets
+    if: ${{ !cancelled() && (needs.release_targets.result == 'skipped' || (needs.release_targets.result == 'success' && needs.release_targets.outputs.arches != '[]')) }}
     name: Publish ${{ matrix.channel == 'testing' && 'packages-erhai-testing-aarch64' || format('packages-{0}', matrix.arch) }}
     strategy:
       fail-fast: false
       matrix:
-        arch: ${{ fromJSON(inputs.fluentserial_only && '["x86_64"]' || inputs.erhai_only && '["aarch64"]' || '["x86_64","aarch64"]') }}
-        channel: [main, testing]
+        arch: ${{ fromJSON(needs.release_targets.outputs.arches || (inputs.fluentserial_only && '["x86_64"]' || inputs.erhai_only && '["aarch64"]' || '["x86_64","aarch64"]')) }}
+        channel: ${{ fromJSON(needs.release_targets.outputs.arches && '["main"]' || '["main","testing"]') }}
         exclude:
           - arch: x86_64
             channel: testing
@@ -113,7 +139,7 @@ jobs:
           chown -R builder:builder "$GITHUB_WORKSPACE/repo_dist"
 
       - name: Build packages
-        if: matrix.channel == 'main' && !inputs.erhai_only && !inputs.fluentserial_only
+        if: matrix.channel == 'main' && !needs.release_targets.outputs.arches && !inputs.erhai_only && !inputs.fluentserial_only
         env:
           FORCE_REBUILD: ${{ inputs.force_rebuild == true }}
           TARGET_ARCH: ${{ matrix.arch }}
@@ -173,7 +199,7 @@ jobs:
           done
 
       - name: Stage Erhai ARM64 packages
-        if: matrix.arch == 'aarch64'
+        if: matrix.arch == 'aarch64' && !needs.release_targets.outputs.arches
         env:
           ERHAI_CHANNEL: ${{ matrix.channel }}
         run: |
@@ -182,9 +208,17 @@ jobs:
             "repo_dist/$REPO_NAME.db.tar.gz" /tmp/existing_assets.txt
 
       - name: Stage Fluent Serial Assistant x86_64
-        if: matrix.arch == 'x86_64' && matrix.channel == 'main'
+        if: matrix.arch == 'x86_64' && matrix.channel == 'main' && !needs.release_targets.outputs.arches
         run: |
           sudo -Hu builder python scripts/stage-fluentserial.py \
+            "repo_dist/$REPO_NAME.db.tar.gz" /tmp/existing_assets.txt
+
+      - name: Stage packages from configured GitHub Releases
+        if: matrix.channel == 'main' && (needs.release_targets.outputs.arches != '' || (!inputs.fluentserial_only && !inputs.erhai_only))
+        env:
+          TARGET_ARCH: ${{ matrix.arch }}
+        run: |
+          sudo -Hu builder python scripts/stage-github-releases.py "$TARGET_ARCH" \
             "repo_dist/$REPO_NAME.db.tar.gz" /tmp/existing_assets.txt
 
       - name: Sign packages and update repo database

@@ -5,11 +5,12 @@ import hashlib
 import json
 import re
 import subprocess
-import tarfile
 import tempfile
 import urllib.error
 import urllib.request
 from pathlib import Path
+
+from repo_index import indexed_packages
 
 
 SOURCE = "shaklow/FluentSerialAssistant"
@@ -79,27 +80,13 @@ def latest_release():
     return None
 
 
-def indexed_package(database):
-    if not database.is_file():
-        return None
-    with tarfile.open(database, "r:gz") as archive:
-        for member in archive:
-            if not member.isfile() or not member.name.endswith("/desc"):
-                continue
-            with archive.extractfile(member) as entry:
-                fields = dict(section.split("\n", 1) for section in entry.read().decode().strip().split("\n\n"))
-            if fields["%NAME%"] == NAME:
-                return fields
-    return None
-
-
 def stage_package(database, release_assets):
     package = latest_release()
     if not package:
         print("No tested Fluent Serial Assistant release is available yet.", flush=True)
         return
     tag, filename, version, digest, size = package
-    current = indexed_package(database)
+    current = indexed_packages(database).get(NAME)
     if current:
         order = int(subprocess.check_output(["vercmp", version, current["%VERSION%"]], text=True))
         if order < 0:

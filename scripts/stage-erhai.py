@@ -12,6 +12,8 @@ import tempfile
 import zipfile
 from pathlib import Path
 
+from repo_index import indexed_packages
+
 
 UPSTREAM = "shaklow/arch-erhai"
 SOURCE_WORKFLOWS = {
@@ -24,19 +26,6 @@ PACKAGE = re.compile(
     r"([a-z0-9][a-z0-9_.+-]*)-((?:[0-9]+:)?[A-Za-z0-9_.+~]+-[0-9]+(?:\.[0-9]+)*)"
     r"-(aarch64|any)\.pkg\.tar\.(?:xz|zst)"
 )
-
-
-def indexed_packages(database):
-    if not database.is_file():
-        return {}
-    with tarfile.open(database, "r:gz") as archive:
-        packages = {}
-        for member in archive:
-            if member.isfile() and member.name.endswith("/desc"):
-                sections = archive.extractfile(member).read().decode().strip().split("\n\n")
-                fields = dict(section.split("\n", 1) for section in sections)
-                packages[fields["%NAME%"]] = fields
-        return packages
 
 
 def github_json(path):
