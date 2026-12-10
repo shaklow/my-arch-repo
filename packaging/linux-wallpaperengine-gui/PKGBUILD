@@ -1,0 +1,40 @@
+pkgname=linux-wallpaperengine-gui
+pkgver=${WALLPAPERENGINE_GUI_PKGVER:?}
+pkgrel=1
+pkgdesc='GUI for managing Linux Wallpaper Engine wallpapers'
+arch=('x86_64')
+url='https://github.com/shaklow/linux-wallpaperengine-gui'
+license=('GPL-3.0-only')
+depends=('alsa-lib' 'at-spi2-core' 'gtk3' 'libayatana-appindicator' 'libnotify' 'libsecret'
+         'libxss' 'libxtst' 'nss' 'psmisc' 'xdg-utils' 'xorg-xprop' 'xorg-xrandr')
+makedepends=('bun' 'go' 'nodejs')
+optdepends=('linux-wallpaperengine: live wallpaper rendering engine'
+            'wayland-utils: native output names for Noctalia wallpaper color sync'
+            'zenity: file selection dialogs')
+conflicts=('linux-wallpaperengine-gui-git')
+options=('!debug' '!strip')
+source=("${pkgname}-${WALLPAPERENGINE_GUI_REVISION:?}.tar.gz" 'linux-wallpaperengine-gui.desktop')
+sha256sums=("${WALLPAPERENGINE_GUI_SHA256:?}" 'c0c6233397fa37b42a87b9220b9a911174413c9fa41139bbf1da98dbfea8fbf1')
+
+build() {
+  cd "$srcdir/$pkgname"
+  bun install --frozen-lockfile
+  bun run build --publish never
+}
+
+check() {
+  cd "$srcdir/$pkgname/src/backend"
+  go test ./...
+}
+
+package() {
+  cd "$srcdir/$pkgname"
+  install -d "$pkgdir/opt/$pkgname" "$pkgdir/usr/bin"
+  cp -a dist/linux-unpacked/. "$pkgdir/opt/$pkgname/"
+  ln -s "/opt/$pkgname/$pkgname" "$pkgdir/usr/bin/$pkgname"
+  chown root:root "$pkgdir/opt/$pkgname/chrome-sandbox"
+  chmod 4755 "$pkgdir/opt/$pkgname/chrome-sandbox"
+  install -Dm644 src/public/icon.png "$pkgdir/usr/share/icons/hicolor/512x512/apps/$pkgname.png"
+  install -Dm644 "$srcdir/$pkgname.desktop" "$pkgdir/usr/share/applications/$pkgname.desktop"
+  install -Dm644 packaging/*.metainfo.xml -t "$pkgdir/usr/share/metainfo"
+}
