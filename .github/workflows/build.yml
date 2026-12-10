@@ -235,6 +235,7 @@ jobs:
 
       - name: Build Linux Wallpaper Engine GUI x86_64
         if: matrix.arch == 'x86_64' && matrix.channel == 'main' && (inputs.wallpaperengine_gui_only || github.event_name == 'push' || github.event_name == 'schedule')
+        continue-on-error: ${{ !inputs.wallpaperengine_gui_only }}
         run: |
           sudo -Hu builder env PACKAGER="$PACKAGER" python scripts/stage-wallpaperengine-gui.py \
             "repo_dist/$REPO_NAME.db.tar.gz" /tmp/existing_assets.txt
