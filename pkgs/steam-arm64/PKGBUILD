@@ -1,0 +1,24 @@
+pkgname=steam-arm64
+pkgver=1796769581
+pkgrel=1
+pkgdesc='Launcher for the Valve Steam public-beta client on Linux ARM64'
+arch=('aarch64')
+url='https://store.steampowered.com/about/'
+license=('LicenseRef-steam-subscriber-agreement')
+depends=('bash' 'coreutils' 'curl' 'findutils' 'gawk' 'libarchive' 'util-linux'
+         'libglvnd' 'libx11' 'libxext' 'libxrender' 'libxcb')
+source=('steam-arm64' 'steam-arm64.desktop' 'steam_client_publicbeta_linuxarm64')
+sha256sums=('5f9069833876ef7977c05a7fc638f439e1b7375683d52e651559736501ec98c8'
+            'e587651e8e67ca003d3ee2417facd7230bb0a8515c952e965498e25924bb559d'
+            '80b165f40db60e02ff8f840b7121aeff5d3b02c4e518d5926efb2074d1b06758')
+
+check() {
+  bash -n "$srcdir/steam-arm64"
+}
+
+package() {
+  install -Dm755 "$srcdir/steam-arm64" "$pkgdir/usr/bin/steam-arm64"
+  install -Dm644 "$srcdir/steam-arm64.desktop" "$pkgdir/usr/share/applications/steam-arm64.desktop"
+  install -Dm644 "$srcdir/steam_client_publicbeta_linuxarm64" \
+    "$pkgdir/usr/share/steam-arm64/steam_client_publicbeta_linuxarm64"
+}
