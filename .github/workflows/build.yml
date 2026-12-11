@@ -68,8 +68,9 @@ jobs:
             echo 'arches=["x86_64"]' >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          arches=$(jq -ce '
-            map(.arch) | unique |
+          arches=$(jq -ce --arg event "$GITHUB_EVENT_NAME" '
+            map(.arch) |
+            if $event == "schedule" then . + ["x86_64"] else . end | unique |
             if all(. == "aarch64" or . == "x86_64") then . else error("unsupported architecture") end
           ' pkgs/github-releases.json)
           echo "arches=$arches" >> "$GITHUB_OUTPUT"

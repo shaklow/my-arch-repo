@@ -7,7 +7,6 @@
 - `arm-compiler-for-embedded` (`6.24`): Arm Compiler for Embedded (`armclang`)，支持 `x86_64` 与 `aarch64`（Arch Linux / Arch Linux ARM）。
 - `fluent-serial-assistant`（仅 `x86_64`）：串口调试助手，支持波形、图像、多会话画布和 MCP。[Fluent Serial Assistant](https://github.com/shaklow/FluentSerialAssistant)
 - `linux-wallpaperengine-gui`（仅 `x86_64`）：来自 shaklow 分支的动态壁纸管理器，支持 Noctalia 壁纸取色。[Linux Wallpaper Engine GUI](https://github.com/shaklow/linux-wallpaperengine-gui)
-- GDS（仅 `x86_64`）：收录 `gds-files` 文件管理器、`gds-images` 图像查看与编辑工具，以及 `xdg-desktop-portal-gds`。 [GDS 发布](https://github.com/GanDesktop/gds/releases)
 - Arch Erhai（仅 `aarch64`）收录 `erhai-device`、`erhai-cover`、`erhai-tuned`、`erhai-zram`、`erhai-audio`、`erhai-iris-vaapi`、`erhai-sensors`、`erhai-sddm` 和 `erhai-boot`，以及 `linux-erhai`、`linux-erhai-headers` 和对应版本的内核包。适用设备为 OnePlus Pad 2 Pro OPD2413。[Arch Erhai](https://github.com/shaklow/arch-erhai/tree/arch-erhai)
 
 ## 客户端配置
@@ -110,12 +109,6 @@ GUI 的 `main` 每次推送都会请求构建。软件源从最新提交构建 x
 ## GitHub Releases 自动更新
 
 GitHub Actions 每 6 小时检查清单中各项目的最新正式发布，校验 Arch 包的 SHA-256、名称、版本和架构，再用本仓库的密钥签名并更新对应架构的软件源。完整发布的现有版本会跳过。如需立即检查，可手动运行 **Build and Release Pacman Repo** 并勾选 `github_releases_only`。其他直接在 GitHub Releases 提供 Arch 包的项目，在来源清单中登记仓库、目标架构和包名即可。 [来源清单](pkgs/github-releases.json) · [导入工作流](https://github.com/shaklow/my-arch-repo/actions/workflows/build.yml)
-
-GDS 当前提供 `x86_64` 的 Arch 包，已配置软件源的客户端可安装：
-
-```bash
-sudo pacman -Syu gds-files gds-images xdg-desktop-portal-gds
-```
 
 ## Arch Erhai 自动更新
 

@@ -1,7 +1,1 @@
-[
-  {
-    "repository": "GanDesktop/gds",
-    "arch": "x86_64",
-    "packages": ["gds-files", "gds-images", "xdg-desktop-portal-gds"]
-  }
-]
+[]
