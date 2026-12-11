@@ -1,0 +1,84 @@
+name: Retire the Steam ARM64 launcher
+
+on: workflow_dispatch
+
+permissions:
+  contents: write
+
+concurrency:
+  group: publish-main-aarch64
+
+jobs:
+  retire:
+    if: github.repository == 'shaklow/my-arch-repo' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04-arm
+    container: menci/archlinuxarm:base-devel
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: packages-aarch64
+      SIGNING_KEY: 38E378A8C6A8B675A7409D975E6CB40C1A5C6EF8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install release tools
+        shell: bash
+        run: |
+          sed -i 's/^CheckSpace/#CheckSpace/; s/^#DisableSandbox/DisableSandbox/' /etc/pacman.conf
+          pacman-key --init
+          pacman-key --populate
+          pacman -Syu --noconfirm github-cli gnupg python
+
+      - name: Remove the launcher and publish signed indexes
+        shell: bash
+        env:
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: |
+          set -euo pipefail
+          work=$(mktemp -d)
+          trap 'rm -rf -- "$work"' EXIT
+          export GNUPGHOME="$work/gpg"
+          mkdir -m700 "$GNUPGHOME"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir "$work" \
+            --pattern 'myarchrepo.db.tar.gz*' --pattern 'myarchrepo.files.tar.gz*'
+          gpg --batch --import myarchrepo.gpg
+          gpg --batch --export "$SIGNING_KEY" > "$work/trusted.gpg"
+          for index in db files; do
+            gpgv --keyring "$work/trusted.gpg" "$work/myarchrepo.$index.tar.gz.sig" "$work/myarchrepo.$index.tar.gz"
+          done
+          cp "$work/myarchrepo.db.tar.gz" "$work/before.tar.gz"
+          printf '%s' "$GPG_PRIVATE_KEY" | base64 -d | gpg --batch --import
+          unset GPG_PRIVATE_KEY
+          if tar -tzf "$work/myarchrepo.db.tar.gz" | grep '^steam-arm64-[0-9].*/desc$'; then
+            repo-remove -s -k "$SIGNING_KEY" "$work/myarchrepo.db.tar.gz" steam-arm64
+          fi
+          PYTHONPATH=scripts python - "$work" <<'PY'
+          from pathlib import Path
+          import sys
+          from repo_index import indexed_packages
+
+          root = Path(sys.argv[1])
+          before = indexed_packages(root / 'before.tar.gz')
+          before.pop('steam-arm64', None)
+          after = indexed_packages(root / 'myarchrepo.db.tar.gz')
+          assert after == before, 'Repository contents changed beyond the retired package'
+          PY
+          for index in db files; do
+            archive="$work/myarchrepo.$index.tar.gz"
+            gpgv --keyring "$work/trusted.gpg" "$archive.sig" "$archive"
+            rm -f "$work/myarchrepo.$index" "$work/myarchrepo.$index.sig"
+            cp "$archive" "$work/myarchrepo.$index"
+            cp "$archive.sig" "$work/myarchrepo.$index.sig"
+          done
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber \
+            "$work"/myarchrepo.db* "$work"/myarchrepo.files*
+
+      - name: Delete retired package files
+        shell: bash
+        run: |
+          set -euo pipefail
+          assets=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq \
+            '.assets[].name | select(test("^steam-arm64-[0-9][0-9.]*-[0-9.]+-aarch64\\.pkg\\.tar\\.zst(\\.sig)?$"))')
+          while IFS= read -r asset; do
+            [[ -n $asset ]] || continue
+            gh release delete-asset "$TAG" "$asset" --repo "$GITHUB_REPOSITORY" --yes
+          done <<< "$assets"

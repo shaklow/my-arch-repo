@@ -1,7 +1,7 @@
-pkgbase = steam-arm64-bootstrap
+pkgbase = steam-arm64
 	pkgdesc = Valve Steam public-beta launcher and bootstrap for Linux ARM64
 	pkgver = 1796769581
-	pkgrel = 1
+	pkgrel = 3
 	url = https://store.steampowered.com/about/
 	arch = aarch64
 	license = LicenseRef-steam-subscriber-agreement
@@ -17,8 +17,8 @@ pkgbase = steam-arm64-bootstrap
 	depends = libxext
 	depends = libxrender
 	depends = libxcb
-	provides = steam-arm64=1796769581
-	conflicts = steam-arm64
+	conflicts = steam-arm64-bootstrap
+	replaces = steam-arm64-bootstrap
 	noextract = tenfoot_images_all.zip.86419c7a56c12dd107b5e0d46f50c8a9b121f3cc
 	noextract = steamui_websrc_all.zip.9e7fa427eefbfdcfa66e1bb095de9099f417fc5b
 	noextract = resources_misc_all.zip.99ed79ed868d732d8e9e9a45444b8f003191e3dd
@@ -66,7 +66,7 @@ pkgbase = steam-arm64-bootstrap
 	source = https://client-update.steamstatic.com/bins_sdk_linuxarm64.zip.571eeb988cab72b6c76b2e744cb4c3ed577345e2
 	source = https://client-update.steamstatic.com/bins_androidarm64_linuxarm64.zip.271ec9e990943cce685a72a5af5e102527fba24b
 	source = https://client-update.steamstatic.com/resource_linuxarm64_linuxarm64.zip.6e5691ac5a1a55a554250468a98c3f8e454fea4a
-	sha256sums = ceff7ea26c043e51f9024840d6230ef041a8a2ef1b7388cd211a2d644f5180c8
+	sha256sums = aec304d4fdeffde56c902468ae5879e8aab7476ad1b98a7494b5adb2afc72118
 	sha256sums = e587651e8e67ca003d3ee2417facd7230bb0a8515c952e965498e25924bb559d
 	sha256sums = 80b165f40db60e02ff8f840b7121aeff5d3b02c4e518d5926efb2074d1b06758
 	sha256sums = 990676bc29d01736477c6b571b5048258a6156284ef242503112fc68567cbf01
@@ -92,4 +92,4 @@ pkgbase = steam-arm64-bootstrap
 	sha256sums = 3d88242bc2b21c74b27c5ec5583afe94d62f64fa8029ba5ae8d98afce1f28e3f
 	sha256sums = f78280db38d95a74096a00f7d2bc3061286db135e9e61bbf963eb65de39d66fc
 
-pkgname = steam-arm64-bootstrap
+pkgname = steam-arm64

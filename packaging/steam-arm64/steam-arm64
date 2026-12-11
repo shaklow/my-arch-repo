@@ -1,1 +1,94 @@
-../../pkgs/steam-arm64/steam-arm64
+#!/usr/bin/bash
+set -euo pipefail
+
+die() {
+  printf 'steam-arm64: %s\n' "$*" >&2
+  exit 1
+}
+
+setup_only=false
+if [[ ${1:-} == --setup-only ]]; then
+  setup_only=true
+  shift
+fi
+(( EUID != 0 )) || die 'Run Steam as your desktop user.'
+if [[ $setup_only == false && $(uname -m) != aarch64 ]]; then
+  die 'The native Steam client requires an aarch64 system.'
+fi
+
+data_home=${XDG_DATA_HOME:-$HOME/.local/share}
+steam_root=$(realpath -m -- "$data_home/Steam-ARM64")
+steam_dir=$HOME/.steam
+client=$steam_root/steamrtarm64/steam
+manifest_name=steam_client_publicbeta_linuxarm64
+package_dir=/usr/share/steam-arm64
+manifest=$package_dir/$manifest_name
+bootstrap_dir=$package_dir/bootstrap
+
+validate_link() {
+  local link=$1 target=$2
+  if [[ -e $link || -L $link ]]; then
+    [[ -L $link && $(realpath -m -- "$link") == "$target" ]] ||
+      die "$link already belongs to a different Steam installation. Use a separate desktop user or move the conflicting entry before running setup."
+  fi
+}
+
+mkdir -p -- "$data_home" "$steam_dir"
+exec {setup_lock}>"$data_home/.steam-arm64.lock"
+flock "$setup_lock"
+validate_link "$steam_dir/root" "$steam_root"
+validate_link "$steam_dir/steam" "$steam_root"
+validate_link "$steam_dir/sdkarm64" "$steam_root/linuxarm64"
+
+if [[ ! -x $client ]]; then
+  [[ ! -e $steam_root && ! -L $steam_root ]] ||
+    die "$steam_root exists but has no executable Steam client. Move it aside before retrying."
+
+  work=$(mktemp -d -- "$data_home/.steam-arm64.XXXXXXXX")
+  trap 'rm -rf -- "$work"' EXIT
+  payload=$work/client
+  mkdir -- "$payload"
+
+  [[ -d $bootstrap_dir ]] || die 'Installed Steam ARM64 bootstrap is missing. Reinstall the package.'
+  printf 'Extracting the installed Steam ARM64 bootstrap\n'
+  while read -r checksum archive; do
+    [[ $checksum =~ ^[0-9a-f]{64}$ && $archive =~ ^[a-zA-Z0-9_]+\.zip\.[0-9a-f]{40}$ ]] ||
+      die 'Invalid archive entry in the packaged Valve manifest.'
+    archive_path=$bootstrap_dir/$archive
+    printf '%s  %s\n' "$checksum" "$archive_path" | sha256sum --check --status ||
+      die "Missing archive or checksum mismatch for $archive."
+    bsdtar -xf "$archive_path" --no-same-owner -C "$payload" -s ',\\,/,g'
+  done < <(awk -F'"' '$2 == "file" { file = $4 } $2 == "sha2" && file { print $4, file; file = "" }' "$manifest")
+
+  for binary in steamrtarm64/steam steamrtarm64/steamwebhelper linuxarm64/steamclient.so; do
+    path=$payload/$binary
+    [[ -f $path && $(head -c 4 -- "$path") == $'\177ELF' &&
+      $(od -An -tu1 -j18 -N2 -- "$path" | xargs) == '183 0' ]] ||
+      die "$binary is missing or is not an AArch64 executable."
+  done
+  chmod +x -- "$payload/steamrtarm64/steam" "$payload/steamrtarm64/steamwebhelper"
+  install -Dm644 -- "$manifest" "$payload/package/$manifest_name"
+  printf 'publicbeta\n' > "$payload/package/beta"
+  mv -T -- "$payload" "$steam_root"
+  rm -rf -- "$work"
+  trap - EXIT
+fi
+
+[[ -L $steam_dir/root ]] || ln -s -- "$steam_root" "$steam_dir/root"
+[[ -L $steam_dir/steam ]] || ln -s -- "$steam_root" "$steam_dir/steam"
+[[ -L $steam_dir/sdkarm64 ]] || ln -s -- "$steam_root/linuxarm64" "$steam_dir/sdkarm64"
+exec {setup_lock}>&-
+
+if [[ $setup_only == true ]]; then
+  printf 'Steam ARM64 is ready at %s\n' "$steam_root"
+  exit 0
+fi
+
+cd -- "$steam_root"
+export LD_LIBRARY_PATH="$steam_root/steamrtarm64:$steam_root/steamrtarm64/libs${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+while true; do
+  status=0
+  "$client" "$@" || status=$?
+  # Steam exits with 42 when a self-update needs a restart.
+  [[ $status == 42 ]] || exit "$status"
+done

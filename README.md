@@ -7,7 +7,6 @@
 - `arm-compiler-for-embedded` (`6.24`): Arm Compiler for Embedded (`armclang`)，支持 `x86_64` 与 `aarch64`（Arch Linux / Arch Linux ARM）。
 - `fluent-serial-assistant`（仅 `x86_64`）：串口调试助手，支持波形、图像、多会话画布和 MCP。[Fluent Serial Assistant](https://github.com/shaklow/FluentSerialAssistant)
 - `linux-wallpaperengine-gui`（仅 `x86_64`）：来自 shaklow 分支的动态壁纸管理器，支持 Noctalia 壁纸取色。[Linux Wallpaper Engine GUI](https://github.com/shaklow/linux-wallpaperengine-gui)
-- `steam-arm64`（仅 `aarch64`）：Valve 原生 ARM64 Steam 公开测试客户端的安装与启动工具。
 - GDS（仅 `x86_64`）：收录 `gds-files` 文件管理器、`gds-images` 图像查看与编辑工具，以及 `xdg-desktop-portal-gds`。 [GDS 发布](https://github.com/GanDesktop/gds/releases)
 - Arch Erhai（仅 `aarch64`）收录 `erhai-device`、`erhai-cover`、`erhai-tuned`、`erhai-zram`、`erhai-audio`、`erhai-iris-vaapi`、`erhai-sensors`、`erhai-sddm` 和 `erhai-boot`，以及 `linux-erhai`、`linux-erhai-headers` 和对应版本的内核包。适用设备为 OnePlus Pad 2 Pro OPD2413。[Arch Erhai](https://github.com/shaklow/arch-erhai/tree/arch-erhai)
 
@@ -83,13 +82,7 @@ GUI 的 `main` 每次推送都会请求构建。软件源从最新提交构建 x
 
 ## Steam ARM64
 
-```bash
-sudo pacman -Syu myarchrepo/steam-arm64
-steam-arm64 --setup-only
-steam-arm64
-```
-
-首次安装从 Valve CDN 下载约 531 MiB，按包内的 Valve 清单校验 SHA-256 后解压。签名包提供启动器和清单，客户端及其自更新保存在 `~/.local/share/Steam-ARM64`（设置了 `XDG_DATA_HOME` 时使用该目录）。已有其他 Steam 安装占用的 `~/.steam` 链接需要由用户处理，启动器会保留这些链接。 [Valve 更新清单](https://client-update.steamstatic.com/steam_client_publicbeta_linuxarm64)
+客户端及其自更新保存在 `~/.local/share/Steam-ARM64`（设置了 `XDG_DATA_HOME` 时使用该目录）。启动器会保留已有的其他 Steam 安装链接。 [Valve 更新清单](https://client-update.steamstatic.com/steam_client_publicbeta_linuxarm64)
 
 此包用于测试 ARM64 原生客户端。Valve 的通用 Linux 客户端目前尚未正式支持 ARM，部分构建需要 4 KiB 内核页。可以用 `getconf PAGESIZE` 检查，`4096` 表示 4 KiB。运行 x86 游戏需要另行设置兼容环境。 [Valve 支持说明](https://github.com/ValveSoftware/steam-for-linux/issues/13745#issuecomment-6215772843)
 
@@ -105,11 +98,11 @@ Path = packaging/steam-arm64
 
 ```bash
 paru -Sy --pkgbuilds
-paru -S --pkgbuilds myarchrepo-src/steam-arm64-bootstrap
+paru -S myarchrepo-src/steam-arm64
 steam-arm64
 ```
 
-Paru 从 GitHub 拉取配方，由 `makepkg` 从 Valve CDN 下载约 531 MiB 并校验 SHA-256，然后把引导压缩包安装到 `/usr/share/steam-arm64/bootstrap`。首次启动会把它们解包到用户目录，随后由 Steam 自更新。`steam-arm64-bootstrap` 与软件源里的 `steam-arm64` 二选一，切换时可沿用已有的用户目录。若已克隆仓库，也可以用 `paru -Bi ./packaging/steam-arm64` 本地构建安装。 [源码配方](packaging/steam-arm64/PKGBUILD)
+Paru 从 GitHub 拉取配方，由 `makepkg` 从 Valve CDN 下载约 531 MiB 并校验 SHA-256，然后把引导压缩包安装到 `/usr/share/steam-arm64/bootstrap`。首次启动会把它们解包到用户目录，随后由 Steam 自更新。之前安装的 `steam-arm64-bootstrap` 可以在安装时替换，已有客户端和数据可以沿用。若已克隆仓库，也可以用 `paru -Bi ./packaging/steam-arm64` 本地构建安装。 [源码配方](packaging/steam-arm64/PKGBUILD)
 
 ## GitHub Releases 自动更新
 

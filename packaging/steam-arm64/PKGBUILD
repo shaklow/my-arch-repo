@@ -1,6 +1,6 @@
-pkgname=steam-arm64-bootstrap
+pkgname=steam-arm64
 pkgver=1796769581
-pkgrel=1
+pkgrel=3
 pkgdesc='Valve Steam public-beta launcher and bootstrap for Linux ARM64'
 arch=('aarch64')
 url='https://store.steampowered.com/about/'
@@ -8,13 +8,13 @@ license=('LicenseRef-steam-subscriber-agreement')
 depends=('bash' 'coreutils' 'findutils' 'gawk' 'libarchive' 'util-linux'
          'libglvnd' 'libx11' 'libxext' 'libxrender' 'libxcb')
 makedepends=('curl')
-provides=("steam-arm64=$pkgver")
-conflicts=('steam-arm64')
+conflicts=('steam-arm64-bootstrap')
+replaces=('steam-arm64-bootstrap')
 
 _manifest=steam_client_publicbeta_linuxarm64
 _cdn=https://client-update.steamstatic.com
 source=('steam-arm64' 'steam-arm64.desktop' "$_manifest")
-sha256sums=('ceff7ea26c043e51f9024840d6230ef041a8a2ef1b7388cd211a2d644f5180c8'
+sha256sums=('aec304d4fdeffde56c902468ae5879e8aab7476ad1b98a7494b5adb2afc72118'
             'e587651e8e67ca003d3ee2417facd7230bb0a8515c952e965498e25924bb559d'
             '80b165f40db60e02ff8f840b7121aeff5d3b02c4e518d5926efb2074d1b06758')
 
