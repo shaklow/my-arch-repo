@@ -113,7 +113,7 @@ GitHub Actions 每 6 小时检查清单中各项目的最新正式发布，校�
 
 旧 UKI/rEFInd 发布分支已归档。现有签名设备包、Linux 7.2.15 内核和独立 Mesa 测试源仍可供已有安装使用。手动运行 **Build and Release Pacman Repo** 并勾选 `erhai_only` 可从已验证的旧构建归档恢复包。 [归档源码](https://github.com/shaklow/arch-erhai/tree/archive-uki-refind)
 
-Arch Erhai 的当前安装方案为 UniXNU 三系统。所需的内核和启动工具可从 Arch Erhai 的 ARM64 测试归档获取，通过实机验收后再进入滚动软件源。 [UniXNU 安装指南](https://github.com/shaklow/arch-erhai/blob/codex/arch-erhai-unixnu/docs/unixnu.md) · [ARM64 测试归档](https://github.com/shaklow/arch-erhai/actions/runs/48056114081/artifacts/16166191165)
+Arch Erhai 的当前安装方案为 UniXNU 三系统。所需的内核和启动工具可从 Arch Erhai 的 ARM64 测试归档获取，通过实机验收后再进入滚动软件源。 [UniXNU 安装指南](https://github.com/shaklow/arch-erhai/blob/arch-erhai-unixnu/docs/unixnu.md) · [ARM64 测试归档](https://github.com/shaklow/arch-erhai/actions/runs/48056114081/artifacts/16166191165)
 
 初始版本的源码与构建记录见 [设备包构建](https://github.com/shaklow/arch-erhai/actions/runs/46530016073)、
 [内核打包](https://github.com/shaklow/arch-erhai/actions/runs/46395287504)、
