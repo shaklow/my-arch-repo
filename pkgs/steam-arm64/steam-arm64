@@ -21,7 +21,9 @@ steam_root=$(realpath -m -- "$data_home/Steam-ARM64")
 steam_dir=$HOME/.steam
 client=$steam_root/steamrtarm64/steam
 manifest_name=steam_client_publicbeta_linuxarm64
-manifest=/usr/share/steam-arm64/$manifest_name
+package_dir=/usr/share/steam-arm64
+manifest=$package_dir/$manifest_name
+bootstrap_dir=$package_dir/bootstrap
 cdn=https://client-update.steamstatic.com
 
 validate_link() {
@@ -48,15 +50,23 @@ if [[ ! -x $client ]]; then
   payload=$work/client
   mkdir -- "$payload"
 
+  if [[ -d $bootstrap_dir ]]; then
+    printf 'Extracting the installed Steam ARM64 bootstrap\n'
+  fi
   while read -r checksum archive; do
     [[ $checksum =~ ^[0-9a-f]{64}$ && $archive =~ ^[a-zA-Z0-9_]+\.zip\.[0-9a-f]{40}$ ]] ||
       die 'Invalid archive entry in the packaged Valve manifest.'
-    printf 'Downloading %s\n' "$archive"
-    curl --fail --location --retry 3 --show-error --progress-bar \
-      --output "$work/archive" "$cdn/$archive"
-    printf '%s  %s\n' "$checksum" "$work/archive" | sha256sum --check --status ||
-      die "Checksum mismatch for $archive."
-    bsdtar -xf "$work/archive" --no-same-owner -C "$payload" -s ',\\,/,g'
+    if [[ -d $bootstrap_dir ]]; then
+      archive_path=$bootstrap_dir/$archive
+    else
+      archive_path=$work/archive
+      printf 'Downloading %s\n' "$archive"
+      curl --fail --location --retry 3 --show-error --progress-bar \
+        --output "$archive_path" "$cdn/$archive"
+    fi
+    printf '%s  %s\n' "$checksum" "$archive_path" | sha256sum --check --status ||
+      die "Missing archive or checksum mismatch for $archive."
+    bsdtar -xf "$archive_path" --no-same-owner -C "$payload" -s ',\\,/,g'
   done < <(awk -F'"' '$2 == "file" { file = $4 } $2 == "sha2" && file { print $4, file; file = "" }' "$manifest")
 
   for binary in steamrtarm64/steam steamrtarm64/steamwebhelper linuxarm64/steamclient.so; do

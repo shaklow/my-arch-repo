@@ -1,0 +1,54 @@
+pkgname=steam-arm64-bootstrap
+pkgver=1796769581
+pkgrel=1
+pkgdesc='Valve Steam public-beta launcher and bootstrap for Linux ARM64'
+arch=('aarch64')
+url='https://store.steampowered.com/about/'
+license=('LicenseRef-steam-subscriber-agreement')
+depends=('bash' 'coreutils' 'findutils' 'gawk' 'libarchive' 'util-linux'
+         'libglvnd' 'libx11' 'libxext' 'libxrender' 'libxcb')
+makedepends=('curl')
+provides=("steam-arm64=$pkgver")
+conflicts=('steam-arm64')
+
+_manifest=steam_client_publicbeta_linuxarm64
+_cdn=https://client-update.steamstatic.com
+source=('steam-arm64' 'steam-arm64.desktop' "$_manifest")
+sha256sums=('ceff7ea26c043e51f9024840d6230ef041a8a2ef1b7388cd211a2d644f5180c8'
+            'e587651e8e67ca003d3ee2417facd7230bb0a8515c952e965498e25924bb559d'
+            '80b165f40db60e02ff8f840b7121aeff5d3b02c4e518d5926efb2074d1b06758')
+
+# The manifest is versioned with this recipe. makepkg verifies each archive
+# before it is included as part of the local bootstrap.
+while read -r _checksum _archive; do
+  if [[ ! $_checksum =~ ^[0-9a-f]{64}$ || ! $_archive =~ ^[a-zA-Z0-9_]+\.zip\.[0-9a-f]{40}$ ]]; then
+    printf 'Invalid Valve archive entry in %s\n' "$_manifest" >&2
+    return 1
+  fi
+  source+=("$_cdn/$_archive")
+  sha256sums+=("$_checksum")
+  noextract+=("$_archive")
+done < <(awk -F'"' '$2 == "file" { file = $4 } $2 == "sha2" && file { print $4, file; file = "" }' "$startdir/$_manifest")
+
+check() {
+  bash -n "$srcdir/steam-arm64"
+  local archive
+  local files=$srcdir/bootstrap-files.txt
+  : > "$files"
+  for archive in "${noextract[@]}"; do
+    bsdtar -tf "$srcdir/$archive" >> "$files"
+  done
+  grep -E '(^|[/\\])steamrtarm64[/\\]+steam$' "$files"
+  grep -E '(^|[/\\])steamrtarm64[/\\]+steamwebhelper$' "$files"
+  grep -E '(^|[/\\])linuxarm64[/\\]+steamclient\.so$' "$files"
+}
+
+package() {
+  install -Dm755 "$srcdir/steam-arm64" "$pkgdir/usr/bin/steam-arm64"
+  install -Dm644 "$srcdir/steam-arm64.desktop" "$pkgdir/usr/share/applications/steam-arm64.desktop"
+  install -Dm644 "$srcdir/$_manifest" "$pkgdir/usr/share/steam-arm64/$_manifest"
+  local archive
+  for archive in "${noextract[@]}"; do
+    install -Dm644 "$srcdir/$archive" "$pkgdir/usr/share/steam-arm64/bootstrap/$archive"
+  done
+}

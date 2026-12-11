@@ -93,6 +93,18 @@ steam-arm64
 
 此包用于测试 ARM64 原生客户端。Valve 的通用 Linux 客户端目前尚未正式支持 ARM，部分构建需要 4 KiB 内核页。可以用 `getconf PAGESIZE` 检查，`4096` 表示 4 KiB。运行 x86 游戏需要另行设置兼容环境。 [Valve 支持说明](https://github.com/ValveSoftware/steam-for-linux/issues/13745#issuecomment-6215772843)
 
+### 从配方安装 Steam ARM64
+
+如果希望在安装时下载客户端，可以在 ARM64 设备上构建 `steam-arm64-bootstrap`。
+
+```bash
+git clone https://github.com/shaklow/my-arch-repo.git
+paru -Bi ./my-arch-repo/packaging/steam-arm64
+steam-arm64
+```
+
+`makepkg` 会从 Valve CDN 下载约 531 MiB 并校验 SHA-256，然后把引导压缩包安装到 `/usr/share/steam-arm64/bootstrap`。首次启动会把它们解包到用户目录，随后由 Steam 自更新。`steam-arm64-bootstrap` 与软件源里的 `steam-arm64` 二选一，切换时可沿用已有的用户目录。 [源码配方](packaging/steam-arm64/PKGBUILD)
+
 ## GitHub Releases 自动更新
 
 GitHub Actions 每 6 小时检查清单中各项目的最新正式发布，校验 Arch 包的 SHA-256、名称、版本和架构，再用本仓库的密钥签名并更新对应架构的软件源。完整发布的现有版本会跳过。如需立即检查，可手动运行 **Build and Release Pacman Repo** 并勾选 `github_releases_only`。其他直接在 GitHub Releases 提供 Arch 包的项目，在来源清单中登记仓库、目标架构和包名即可。 [来源清单](pkgs/github-releases.json) · [导入工作流](https://github.com/shaklow/my-arch-repo/actions/workflows/build.yml)
