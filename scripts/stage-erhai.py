@@ -21,7 +21,8 @@ SOURCE_WORKFLOWS = {
     "kernel": {".github/workflows/build-kernel.yml", ".github/workflows/package-kernel.yml"},
     "mesa": {".github/workflows/build-mesa.yml"},
 }
-RELEASE_TAG = re.compile(r"erhai-packages-(device|kernel|mesa)-([1-9][0-9]*)-([1-9][0-9]*)")
+RELEASE_TAG = re.compile(r"erhai(-unixnu)?-packages-(device|kernel|mesa)-([1-9][0-9]*)-([1-9][0-9]*)")
+BOOT_PACKAGES = {"erhai-boot", "erhai-boot-switch"}
 PACKAGE = re.compile(
     r"([a-z0-9][a-z0-9_.+-]*)-((?:[0-9]+:)?[A-Za-z0-9_.+~]+-[0-9]+(?:\.[0-9]+)*)"
     r"-(aarch64|any)\.pkg\.tar\.(?:xz|zst)"
@@ -44,8 +45,10 @@ def release_inputs(groups):
             match = RELEASE_TAG.fullmatch(tag)
             if not match or release["draft"] or not release["prerelease"]:
                 continue
-            group, run, attempt = match.groups()
-            order = (int(run), int(attempt))
+            unixnu, group, run, attempt = match.groups()
+            if unixnu and group == "mesa":
+                continue
+            order = (bool(unixnu), int(run), int(attempt))
             if group in groups and (group not in releases or order > releases[group][0]):
                 releases[group] = (order, release)
         if len(entries) < 100:
@@ -54,7 +57,7 @@ def release_inputs(groups):
         raise ValueError("Could not finish listing Arch Erhai releases")
 
     inputs = {}
-    for group, ((run_id, _), release) in releases.items():
+    for group, ((unixnu, run_id, _), release) in releases.items():
         tag = release["tag_name"]
         manifest = json.loads(release["body"])
         revision = manifest["revision"]
@@ -64,7 +67,8 @@ def release_inputs(groups):
         run = github_json(f"actions/runs/{build_run}")
         if (not re.fullmatch(r"[0-9a-f]{40}", revision)
             or run["head_sha"] != revision
-            or run["head_branch"] != "arch-erhai"
+            or run["head_branch"] != ("arch-erhai-unixnu" if unixnu else "arch-erhai")
+            or (unixnu and run["conclusion"] != "success")
             or run["head_repository"]["full_name"] != UPSTREAM
             or run["event"] not in {"push", "workflow_dispatch"}
             or run["path"] not in SOURCE_WORKFLOWS[group]):
@@ -79,6 +83,7 @@ def release_inputs(groups):
             "sha256": digest.removeprefix("sha256:"),
             "url": f"https://github.com/{UPSTREAM}/releases/download/{tag}/packages.zip",
             "label": tag,
+            "unixnu": unixnu,
         }
     return inputs
 
@@ -101,9 +106,10 @@ def package_set(group, artifact):
         valid = valid and len({version for _, version, _ in packages.values()}) == 1
     elif group == "kernel":
         meta = {"linux-erhai", "linux-erhai-headers"}
-        kernels = {name for name in names - meta
+        expected = meta | (BOOT_PACKAGES if artifact.get("unixnu") else set())
+        kernels = {name for name in names - expected
                    if name.startswith("linux-erhai-") and not name.startswith("linux-erhai-headers-")}
-        valid = len(kernels) == 1 and names == meta | kernels | {
+        valid = len(kernels) == 1 and names == expected | kernels | {
             name.replace("linux-erhai-", "linux-erhai-headers-", 1) for name in kernels
         }
     else:
@@ -157,6 +163,8 @@ def stage_packages(group, artifact, indexed, assets, output):
     pending = {}
     has_older_version = False
     for name, (filename, version, architecture) in packages.items():
+        if group == "device" and name in BOOT_PACKAGES:
+            continue
         current = indexed.get(name)
         if current:
             order = int(subprocess.check_output(["vercmp", version, current["%VERSION%"]], text=True))

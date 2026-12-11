@@ -265,6 +265,25 @@ jobs:
             gpg --batch --yes --no-armor --local-user "$SIGNING_KEY" --detach-sign "$pkg"
           done
           repo-add -s -k "$SIGNING_KEY" --include-sigs "${REPO_NAME}.db.tar.gz" "${pkgs[@]}"
+          if [[ $RELEASE_TAG == packages-aarch64 ]]; then
+            obsolete=$(PYTHONPATH="$GITHUB_WORKSPACE/scripts" python - "${REPO_NAME}.db.tar.gz" <<'PY'
+          import sys
+          from pathlib import Path
+          from repo_index import indexed_packages
+
+          packages = indexed_packages(Path(sys.argv[1]))
+          if "erhai-boot-switch" in packages:
+              for name in ("linux-erhai-7.2.15-erhai-dev-arch-erhai",
+                           "linux-erhai-headers-7.2.15-erhai-dev-arch-erhai"):
+                  if name in packages:
+                      print(name)
+          PY
+            )
+            if [[ -n $obsolete ]]; then
+              mapfile -t obsolete_packages <<< "$obsolete"
+              repo-remove -s -k "$SIGNING_KEY" "${REPO_NAME}.db.tar.gz" "${obsolete_packages[@]}"
+            fi
+          fi
 
           rm -f *.old *.old.sig
           for link in "${REPO_NAME}.db" "${REPO_NAME}.db.sig" "${REPO_NAME}.files" "${REPO_NAME}.files.sig"; do
