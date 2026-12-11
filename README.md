@@ -7,7 +7,7 @@
 - `arm-compiler-for-embedded` (`6.24`): Arm Compiler for Embedded (`armclang`)，支持 `x86_64` 与 `aarch64`（Arch Linux / Arch Linux ARM）。
 - `fluent-serial-assistant`（仅 `x86_64`）：串口调试助手，支持波形、图像、多会话画布和 MCP。[Fluent Serial Assistant](https://github.com/shaklow/FluentSerialAssistant)
 - `linux-wallpaperengine-gui`（仅 `x86_64`）：来自 shaklow 分支的动态壁纸管理器，支持 Noctalia 壁纸取色。[Linux Wallpaper Engine GUI](https://github.com/shaklow/linux-wallpaperengine-gui)
-- Arch Erhai 旧版 UKI/rEFInd（仅 `aarch64`）收录 `erhai-device`、`erhai-cover`、`erhai-tuned`、`erhai-zram`、`erhai-audio`、`erhai-iris-vaapi`、`erhai-sensors`、`erhai-sddm` 和 `erhai-boot`，以及 `linux-erhai`、`linux-erhai-headers` 和对应版本的内核包。适用设备为 OnePlus Pad 2 Pro OPD2413。[Arch Erhai](https://github.com/shaklow/arch-erhai/tree/archive-uki-refind)
+- Arch Erhai UniXNU（仅 `aarch64`）收录 Ubuntu Erhai v1.0.2 共用内核、配套头文件、`erhai-boot`、`erhai-boot-switch` 和 OPD2413 设备包。 [UniXNU 安装指南](https://github.com/shaklow/arch-erhai/blob/arch-erhai-unixnu/docs/unixnu.md)
 
 ## 客户端配置
 
@@ -35,8 +35,13 @@ sudo pacman -Syu
 sudo pacman -S arm-compiler-for-embedded
 ```
 
-已有 UKI/rEFInd 的 Arch Erhai 用户可按需从正式源安装归档版设备包与内核。
-固件、传感器 ROM 配置和单台设备的校准数据需本地导入。内核包包含匹配的 DTB。归档版安装和回退见下方指南。[设备包安装](https://github.com/shaklow/arch-erhai/blob/archive-uki-refind/docs/package-migration.md) · [内核与回退](https://github.com/shaklow/arch-erhai/blob/archive-uki-refind/docs/uki.md#kernel-packages-and-rollback)
+已完成 UniXNU 分区与引导配置的 Arch Erhai 可从本源安装内核和启动工具。由 `linux-erhai` 和 `linux-erhai-headers` 选择同一内核版本，后续随 `sudo pacman -Syu` 更新。
+
+```bash
+sudo pacman -Syu linux-erhai linux-erhai-headers erhai-boot erhai-boot-switch
+```
+
+固件、传感器 ROM 和单台设备的校准数据按安装指南在本地准备。OPD2413 三系统启动仍待实机验证。 [UniXNU 安装与迁移](https://github.com/shaklow/arch-erhai/blob/arch-erhai-unixnu/docs/unixnu.md)
 
 ### Erhai Mesa 测试源
 
@@ -109,13 +114,8 @@ GUI 的 `main` 每次推送都会请求构建。软件源从最新提交构建 x
 
 GitHub Actions 每 6 小时检查清单中各项目的最新正式发布，校验 Arch 包的 SHA-256、名称、版本和架构，再用本仓库的密钥签名并更新对应架构的软件源。完整发布的现有版本会跳过。如需立即检查，可手动运行 **Build and Release Pacman Repo** 并勾选 `github_releases_only`。其他直接在 GitHub Releases 提供 Arch 包的项目，在来源清单中登记仓库、目标架构和包名即可。 [来源清单](pkgs/github-releases.json) · [导入工作流](https://github.com/shaklow/my-arch-repo/actions/workflows/build.yml)
 
-## Arch Erhai 归档包与 UniXNU
+## Arch Erhai UniXNU 自动发布
 
-旧 UKI/rEFInd 发布分支已归档。现有签名设备包、Linux 7.2.15 内核和独立 Mesa 测试源仍可供已有安装使用。手动运行 **Build and Release Pacman Repo** 并勾选 `erhai_only` 可从已验证的旧构建归档恢复包。 [归档源码](https://github.com/shaklow/arch-erhai/tree/archive-uki-refind)
+Arch Erhai 的 `arch-erhai-unixnu` 分支通过 ARM64 构建和打包验证后，会发布带构建来源的输入归档并触发软件源签名。导入器验证归档摘要、包名、版本和架构。如果自动触发失败，可手动运行 **Build and Release Pacman Repo** 并勾选 `erhai_only`。 [上游发布工作流](https://github.com/shaklow/arch-erhai/actions/workflows/publish-unixnu.yml)
 
-Arch Erhai 的当前安装方案为 UniXNU 三系统。所需的内核和启动工具可从 Arch Erhai 的 ARM64 测试归档获取，通过实机验收后再进入滚动软件源。 [UniXNU 安装指南](https://github.com/shaklow/arch-erhai/blob/arch-erhai-unixnu/docs/unixnu.md) · [ARM64 测试归档](https://github.com/shaklow/arch-erhai/actions/runs/48056114081/artifacts/16166191165)
-
-初始版本的源码与构建记录见 [设备包构建](https://github.com/shaklow/arch-erhai/actions/runs/46530016073)、
-[内核打包](https://github.com/shaklow/arch-erhai/actions/runs/46395287504)、
-[内核源码](https://github.com/shaklow/linux-erhai/tree/erhai/arch-7.2.15) 和
-[Mesa 构建](https://github.com/shaklow/arch-erhai/actions/runs/46416426562)。
+Linux 7.2.15 的旧版本化内核与头文件已从正式索引退役，旧包和签名仍可在历史下载中找到。从 UKI/rEFInd 迁移需使用 UniXNU 安装流程。 [旧方案归档](https://github.com/shaklow/arch-erhai/tree/archive-uki-refind) · [ARM64 下载](https://github.com/shaklow/my-arch-repo/releases/tag/packages-aarch64)
