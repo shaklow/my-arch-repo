@@ -95,15 +95,21 @@ steam-arm64
 
 ### 从配方安装 Steam ARM64
 
-如果希望在安装时下载客户端，可以在 ARM64 设备上构建 `steam-arm64-bootstrap`。
+Paru 可以像读取 AUR 一样读取这个仓库的源码配方。在 ARM64 设备上，把下面的段落添加到 `/etc/paru.conf`，或添加到正在使用的 `~/.config/paru/paru.conf`。
+
+```ini
+[myarchrepo-src]
+Url = https://github.com/shaklow/my-arch-repo.git
+Path = packaging/steam-arm64
+```
 
 ```bash
-git clone https://github.com/shaklow/my-arch-repo.git
-paru -Bi ./my-arch-repo/packaging/steam-arm64
+paru -Sy --pkgbuilds
+paru -S --pkgbuilds myarchrepo-src/steam-arm64-bootstrap
 steam-arm64
 ```
 
-`makepkg` 会从 Valve CDN 下载约 531 MiB 并校验 SHA-256，然后把引导压缩包安装到 `/usr/share/steam-arm64/bootstrap`。首次启动会把它们解包到用户目录，随后由 Steam 自更新。`steam-arm64-bootstrap` 与软件源里的 `steam-arm64` 二选一，切换时可沿用已有的用户目录。 [源码配方](packaging/steam-arm64/PKGBUILD)
+Paru 从 GitHub 拉取配方，由 `makepkg` 从 Valve CDN 下载约 531 MiB 并校验 SHA-256，然后把引导压缩包安装到 `/usr/share/steam-arm64/bootstrap`。首次启动会把它们解包到用户目录，随后由 Steam 自更新。`steam-arm64-bootstrap` 与软件源里的 `steam-arm64` 二选一，切换时可沿用已有的用户目录。若已克隆仓库，也可以用 `paru -Bi ./packaging/steam-arm64` 本地构建安装。 [源码配方](packaging/steam-arm64/PKGBUILD)
 
 ## GitHub Releases 自动更新
 
