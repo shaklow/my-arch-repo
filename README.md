@@ -60,11 +60,30 @@ sudo pacman -Syu myarchrepo-erhai-testing/{mesa,vulkan-freedreno,vulkan-swrast,v
 在使用测试源期间，该源中的 Mesa 套件优先于 `[extra]`。候选版通过 ARM64 离线测试，
 设备渲染和性能仍待实机验证。[Mesa 候选版记录](https://github.com/shaklow/arch-erhai/blob/arch-erhai/docs/mesa-audit.md#a8xx-exact-width-ssbo-candidate)
 
-## 新增或更新软件包
+## 新增或更新二进制软件包
 
 1. 在 `pkgs/<pkg-name>/` 下放置 `PKGBUILD`（以及 `.SRCINFO`、`.install` 等文件）。
 2. 推送到 `main` 分支后，GitHub Actions 会自动检测当前架构是否受支持、增量构建未发布版本的包、使用 GPG 签名并更新 `packages-x86_64` / `packages-aarch64` Release。
 3. 如需重新编译 `pkgs/` 下已有的 PKGBUILD，可在 GitHub Actions 页面手动触发工作流并勾选 `force_rebuild`。
+
+## Paru 源码配方仓库
+
+`pkgbuilds/` 下每个子目录放一套配方，由 Paru 在设备上构建和安装。把以下配置添加到 `/etc/paru.conf` 或当前使用的 `~/.config/paru/paru.conf`。如果已有 `[myarchrepo-src]`，把该段的 `Path` 更新为 `pkgbuilds`。
+
+```ini
+[myarchrepo-src]
+Url = https://github.com/shaklow/my-arch-repo.git
+Path = pkgbuilds
+```
+
+刷新配方后，可以按 `myarchrepo-src/包名` 安装，例如：
+
+```bash
+paru -Sy --pkgbuilds
+paru -S myarchrepo-src/steam-arm64
+```
+
+添加新配方时，在 `pkgbuilds/<pkgbase>/` 放入 `PKGBUILD` 和它引用的本地文件。在该子目录运行 `makepkg --printsrcinfo > .SRCINFO`，把配方和 `.SRCINFO` 一起提交到 `main`。更新配方时也重新生成 `.SRCINFO`。客户端刷新一次即可发现新包。
 
 ## Fluent Serial Assistant 自动更新
 
@@ -86,23 +105,7 @@ GUI 的 `main` 每次推送都会请求构建。软件源从最新提交构建 x
 
 此包用于测试 ARM64 原生客户端。Valve 的通用 Linux 客户端目前尚未正式支持 ARM，部分构建需要 4 KiB 内核页。可以用 `getconf PAGESIZE` 检查，`4096` 表示 4 KiB。运行 x86 游戏需要另行设置兼容环境。 [Valve 支持说明](https://github.com/ValveSoftware/steam-for-linux/issues/13745#issuecomment-6215772843)
 
-### 从配方安装 Steam ARM64
-
-Paru 可以像读取 AUR 一样读取这个仓库的源码配方。在 ARM64 设备上，把下面的段落添加到 `/etc/paru.conf`，或添加到正在使用的 `~/.config/paru/paru.conf`。
-
-```ini
-[myarchrepo-src]
-Url = https://github.com/shaklow/my-arch-repo.git
-Path = packaging/steam-arm64
-```
-
-```bash
-paru -Sy --pkgbuilds
-paru -S myarchrepo-src/steam-arm64
-steam-arm64
-```
-
-Paru 从 GitHub 拉取配方，由 `makepkg` 从 Valve CDN 下载约 531 MiB 并校验 SHA-256，然后把引导压缩包安装到 `/usr/share/steam-arm64/bootstrap`。首次启动会把它们解包到用户目录，随后由 Steam 自更新。之前安装的 `steam-arm64-bootstrap` 可以在安装时替换，已有客户端和数据可以沿用。若已克隆仓库，也可以用 `paru -Bi ./packaging/steam-arm64` 本地构建安装。 [源码配方](packaging/steam-arm64/PKGBUILD)
+按上面的 Paru 源码仓库步骤安装后，运行 `steam-arm64`。构建时 `makepkg` 从 Valve CDN 下载约 531 MiB 并校验 SHA-256，把引导压缩包安装到 `/usr/share/steam-arm64/bootstrap`。首次启动将它们解包到用户目录，随后由 Steam 自更新。若已克隆仓库，也可以用 `paru -Bi ./pkgbuilds/steam-arm64` 本地构建安装。 [源码配方](pkgbuilds/steam-arm64/PKGBUILD)
 
 ## GitHub Releases 自动更新
 
