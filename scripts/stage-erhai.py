@@ -95,6 +95,10 @@ def package_set(group, artifact):
         if not match:
             raise ValueError(f"Invalid package filename: {filename}")
         name, version, architecture = match.groups()
+        # UniXNU artifacts escape the epoch separator for GitHub Actions.
+        # Compare and verify against the original version in .PKGINFO.
+        if group == "kernel" and name.startswith("linux-erhai"):
+            version = re.sub(r"^([0-9]+)_epoch_", r"\1:", version)
         if name in packages or (group != "device" and architecture != "aarch64"):
             raise ValueError(f"Unexpected package in {group}: {filename}")
         packages[name] = (filename, version, architecture)
