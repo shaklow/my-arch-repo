@@ -13,7 +13,7 @@ on:
   workflow_dispatch:
     inputs:
       github_releases_only:
-        description: 'Check shared GitHub Releases and Denial phone allowlist'
+        description: 'Import the configured GitHub Release packages'
         required: false
         default: false
         type: boolean
@@ -69,7 +69,7 @@ jobs:
             exit 0
           fi
           arches=$(jq -ce --arg event "$GITHUB_EVENT_NAME" '
-            map(.arch) + ["aarch64"] |
+            map(.arch) |
             if $event == "schedule" then . + ["x86_64"] else . end | unique |
             if all(. == "aarch64" or . == "x86_64") then . else error("unsupported architecture") end
           ' pkgs/github-releases.json)
@@ -234,13 +234,6 @@ jobs:
           sudo -Hu builder python scripts/stage-github-releases.py "$TARGET_ARCH" \
             "repo_dist/$REPO_NAME.db.tar.gz" /tmp/existing_assets.txt
 
-      - name: Check reviewed Denial phone packages
-        if: matrix.channel == 'main' && matrix.arch == 'aarch64' && needs.release_targets.outputs.arches != ''
-        run: |
-          pacman -Fy --noconfirm
-          sudo -Hu builder python scripts/denial_phone.py \
-            "repo_dist/$REPO_NAME.db.tar.gz" /tmp/existing_assets.txt
-
       - name: Build Linux Wallpaper Engine GUI x86_64
         if: matrix.arch == 'x86_64' && matrix.channel == 'main' && (inputs.wallpaperengine_gui_only || github.event_name == 'push' || github.event_name == 'schedule')
         continue-on-error: ${{ !inputs.wallpaperengine_gui_only }}
@@ -279,6 +272,12 @@ jobs:
           from repo_index import indexed_packages
 
           packages = indexed_packages(Path(sys.argv[1]))
+          # Phonewave clients update these names directly from denial-phone.
+          # Keep all historical package files and signatures for recovery.
+          if "erhai-overrides" in packages:
+              for name in ("battery-stats", "stylus-link", "weatherd"):
+                  if name in packages:
+                      print(name)
           if "erhai-boot-switch" in packages:
               for name in ("linux-erhai-7.2.15-erhai-dev-arch-erhai",
                            "linux-erhai-headers-7.2.15-erhai-dev-arch-erhai"):
