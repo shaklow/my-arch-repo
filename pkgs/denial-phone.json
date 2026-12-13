@@ -1,0 +1,42 @@
+{
+  "battery-stats": {
+    "depends": [
+      "glibc",
+      "gcc-libs",
+      "dbus"
+    ],
+    "files": {
+      "usr/bin/battery-stats": "elf",
+      "usr/bin/battery-statsd": "elf",
+      "usr/lib/systemd/system/battery-statsd.service": "24e4349c78850343e7ce851485b3de410af902b217b01b936379446dfff0548c",
+      "usr/share/licenses/battery-stats/LICENSE": "81ea46227da398914e89e2140f19fcf08ff0b68f3888e826cab0860a42b992f4"
+    }
+  },
+  "stylus-link": {
+    "depends": [
+      "glibc",
+      "gcc-libs",
+      "systemd-libs",
+      "dbus",
+      "bluez"
+    ],
+    "files": {
+      "usr/bin/stylus-link": "elf",
+      "usr/lib/systemd/system/stylus-link.service": "f3efd328dbd47c50e69dea6ede3ed90067b049119cc19f3a22dc4b03df801133",
+      "usr/share/licenses/stylus-link/LICENSE": "b9a62cdf14abbf0025d9156a93ec99b218b4bf5fba7ae6304dceabba8a8cd628"
+    }
+  },
+  "weatherd": {
+    "depends": [
+      "glibc",
+      "gcc-libs",
+      "dbus"
+    ],
+    "files": {
+      "usr/bin/weatherd": "elf",
+      "usr/lib/systemd/user/weatherd.service": "2b6abb56a5706608dd8cd6afa22a2f64c76846e2637b7175fbceb0d127059d11",
+      "usr/share/dbus-1/services/org.denialwm.Weather.service": "826892e23f16a21f3d0241f1d017854bf0dcb5638172c6a38c225c953efb478b",
+      "usr/share/licenses/weatherd/LICENSE": "b9a62cdf14abbf0025d9156a93ec99b218b4bf5fba7ae6304dceabba8a8cd628"
+    }
+  }
+}

@@ -13,7 +13,7 @@ on:
   workflow_dispatch:
     inputs:
       github_releases_only:
-        description: 'Import the configured GitHub Release packages'
+        description: 'Check shared GitHub Releases and Denial phone allowlist'
         required: false
         default: false
         type: boolean
@@ -69,7 +69,7 @@ jobs:
             exit 0
           fi
           arches=$(jq -ce --arg event "$GITHUB_EVENT_NAME" '
-            map(.arch) |
+            map(.arch) + ["aarch64"] |
             if $event == "schedule" then . + ["x86_64"] else . end | unique |
             if all(. == "aarch64" or . == "x86_64") then . else error("unsupported architecture") end
           ' pkgs/github-releases.json)
@@ -232,6 +232,13 @@ jobs:
           TARGET_ARCH: ${{ matrix.arch }}
         run: |
           sudo -Hu builder python scripts/stage-github-releases.py "$TARGET_ARCH" \
+            "repo_dist/$REPO_NAME.db.tar.gz" /tmp/existing_assets.txt
+
+      - name: Check reviewed Denial phone packages
+        if: matrix.channel == 'main' && matrix.arch == 'aarch64' && needs.release_targets.outputs.arches != ''
+        run: |
+          pacman -Fy --noconfirm
+          sudo -Hu builder python scripts/denial_phone.py \
             "repo_dist/$REPO_NAME.db.tar.gz" /tmp/existing_assets.txt
 
       - name: Build Linux Wallpaper Engine GUI x86_64

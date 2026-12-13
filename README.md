@@ -7,7 +7,19 @@
 - `arm-compiler-for-embedded` (`6.24`): Arm Compiler for Embedded (`armclang`)，支持 `x86_64` 与 `aarch64`（Arch Linux / Arch Linux ARM）。
 - `fluent-serial-assistant`（仅 `x86_64`）：串口调试助手，支持波形、图像、多会话画布和 MCP。[Fluent Serial Assistant](https://github.com/shaklow/FluentSerialAssistant)
 - `linux-wallpaperengine-gui`（仅 `x86_64`）：来自 shaklow 分支的动态壁纸管理器，支持 Noctalia 壁纸取色。[Linux Wallpaper Engine GUI](https://github.com/shaklow/linux-wallpaperengine-gui)
-- Arch Erhai UniXNU（仅 `aarch64`）收录 Ubuntu Erhai v1.0.2 共用内核、配套头文件、`erhai-boot`、`erhai-boot-switch` 和 OPD2413 设备包。 [UniXNU 安装指南](https://github.com/shaklow/arch-erhai/blob/arch-erhai-unixnu/docs/unixnu.md)
+- Arch Erhai UniXNU（仅 `aarch64`）收录 Arch Erhai 内核、配套头文件、`erhai-boot`、`erhai-boot-switch` 和 OPD2413 设备包。 [UniXNU 安装指南](https://github.com/shaklow/arch-erhai/blob/arch-erhai-unixnu/docs/unixnu.md)
+
+## Denial Mobile 白名单（aarch64）
+
+复用现有每 6 小时一次的更新检查。手动运行 Build and Release Pacman Repo 时勾选 `github_releases_only` 也会检查 [白名单](pkgs/denial-phone.json)。使用本源即可按需安装，无需添加完整的 `[denial-phone]`。
+
+```sh
+sudo pacman -Syu battery-stats stylus-link weatherd
+```
+
+后续使用 `sudo pacman -Syu`。电池统计服务 `battery-statsd.service` 和手写笔服务 `stylus-link.service` 按需启用，后者需要蓝牙和兼容的触控驱动。天气服务由用户会话的 D-Bus 激活。设备行为尚待实测。
+
+同步器校验 Denial 官方索引与包签名、SHA-256、架构、许可、依赖及文件归属。只允许已审核路径的 ARM64 程序更新，服务文件和许可证需要匹配已审核摘要。新增脚本、钩子、依赖、链接或其他路径会暂停该包更新，Actions 给出警告，保留已发布版本。索引验签失败时整个导入停止。发布沿用本源签名。检查覆盖构建环境中的 Arch 仓库及本源索引，客户端本地文件冲突由 pacman 在安装时检查。
 
 ## 客户端配置
 
