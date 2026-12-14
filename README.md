@@ -48,6 +48,18 @@ sudo pacman -Syu linux-erhai linux-erhai-headers erhai-boot erhai-boot-switch
 
 固件、传感器 ROM 和单台设备的校准数据按安装指南在本地准备。OPD2413 三系统启动仍待实机验证。 [UniXNU 安装与迁移](https://github.com/shaklow/arch-erhai/blob/arch-erhai-unixnu/docs/unixnu.md)
 
+### Erhai 可选诊断工具
+
+Arch Erhai 镜像默认不安装 [erhai-tools](pkgs/erhai-tools/PKGBUILD)。在已配置本源的 aarch64 系统上运行
+
+```sh
+sudo pacman -Syu --needed erhai-tools
+erhai-video status
+erhai-power
+```
+
+`erhai-video` 检查视频设备和编解码支持，运行 `erhai-video --help` 查看测试选项。`erhai-power` 只读采集温度、调度和供电信息。包仅依赖 Python，视频播放器、插件和 Iris VA 驱动按需安装。安装后随 `sudo pacman -Syu` 更新，可用 `sudo pacman -R erhai-tools` 卸载。
+
 ### Erhai 可选视频加速
 
 使用带 Iris 解码顺序控制的 UniXNU 内核（从 `7.3.7-perpetua-erhai-2` 开始）。[驱动配方](pkgs/erhai-iris-vaapi/PKGBUILD)随本源构建和签名。保留 Denial FFmpeg，安装后可以用 `erhai-gst-va` 单独启动一个 GStreamer 播放器。
