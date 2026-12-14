@@ -134,3 +134,26 @@ GitHub Actions 每 6 小时检查清单中各项目的最新正式发布，校�
 Arch Erhai 的 `arch-erhai-unixnu` 分支通过 ARM64 构建和打包验证后，会发布带构建来源的输入归档并触发软件源签名。导入器验证归档摘要、包名、版本和架构。如果自动触发失败，可手动运行 **Build and Release Pacman Repo** 并勾选 `erhai_only`。 [上游发布工作流](https://github.com/shaklow/arch-erhai/actions/workflows/publish-unixnu.yml)
 
 Linux 7.2.15 的旧版本化内核与头文件已从正式索引退役，旧包和签名仍可在历史下载中找到。从 UKI/rEFInd 迁移需使用 UniXNU 安装流程。 [旧方案归档](https://github.com/shaklow/arch-erhai/tree/archive-uki-refind) · [ARM64 下载](https://github.com/shaklow/my-arch-repo/releases/tag/packages-aarch64)
+
+## Cloudflare R2 镜像
+
+[同步工作流](https://github.com/shaklow/my-arch-repo/actions/workflows/r2.yml)在 GitHub 发布成功后运行，也支持手动执行。首次启用需在仓库 Actions Secrets 填入限定到 `my-arch-repo` 桶的 `R2_ACCESS_KEY_ID` 和 `R2_SECRET_ACCESS_KEY`。手动执行时勾选 `dry_run` 只核验 GitHub 文件。
+
+同步程序先核对 GPG 指纹、数据库签名、软件包大小、SHA-256 和签名，上传软件包后再更新索引。它只复制当前索引引用的版本，保留已上传的旧文件，需定期关注桶容量。GitHub Releases 保留完整历史。
+
+首次同步成功后，将以下配置替换原来的同名段。测试源仅供手动选择。
+
+```ini
+[myarchrepo]
+SigLevel = Required TrustedOnly
+Server = https://repo.erenche.one/$arch
+Server = https://github.com/shaklow/my-arch-repo/releases/download/packages-$arch
+
+[myarchrepo-erhai-testing]
+Usage = Sync Search Install
+SigLevel = Required TrustedOnly
+Server = https://repo.erenche.one/testing/$arch
+Server = https://github.com/shaklow/my-arch-repo/releases/download/packages-erhai-testing-$arch
+```
+
+R2 按文件路径提供下载，没有根目录列表。签名公钥位于 [myarchrepo.gpg](https://repo.erenche.one/myarchrepo.gpg)。如果镜像停止同步但仍返回旧索引，请暂时将 GitHub 地址移到第一行。
