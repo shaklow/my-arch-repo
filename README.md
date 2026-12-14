@@ -47,6 +47,17 @@ sudo pacman -Syu linux-erhai linux-erhai-headers erhai-boot erhai-boot-switch
 
 固件、传感器 ROM 和单台设备的校准数据按安装指南在本地准备。OPD2413 三系统启动仍待实机验证。 [UniXNU 安装与迁移](https://github.com/shaklow/arch-erhai/blob/arch-erhai-unixnu/docs/unixnu.md)
 
+### Erhai 可选视频加速
+
+使用带 Iris 解码顺序控制的 UniXNU 内核（从 `7.3.7-perpetua-erhai-2` 开始）。[驱动配方](pkgs/erhai-iris-vaapi/PKGBUILD)随本源构建和签名。保留 Denial FFmpeg，安装后可以用 `erhai-gst-va` 单独启动一个 GStreamer 播放器。
+
+```sh
+sudo pacman -Syu --needed erhai-iris-vaapi libva-utils gst-plugin-va gst-plugins-base gst-plugins-good gst-plugins-bad
+erhai-gst-va gst-play-1.0 sample.mp4
+```
+
+[ARM64 安装与卸载检查](https://github.com/shaklow/arch-erhai/actions/runs/49225301827)已通过。具体播放、浏览器和硬编码效果仍需[实机验证](https://github.com/shaklow/arch-erhai/blob/arch-erhai-unixnu/docs/video.md)。
+
 ### Erhai Mesa 测试源
 
 仅在 OPD2413 上测试专用 Mesa 时，把以下条目放在 `[extra]` 之前，沿用上面导入的签名公钥。
