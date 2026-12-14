@@ -1,0 +1,43 @@
+pkgname=erhai-tools
+pkgver=1
+pkgrel=1
+pkgdesc='Optional Erhai video, scheduler, thermal and charging diagnostics'
+arch=('aarch64')
+url='https://github.com/shaklow/arch-erhai'
+license=('LicenseRef-Unspecified')
+depends=('python')
+optdepends=(
+  'ffmpeg: inspect clips, compare decoded frames and check VA encoders'
+  'mpv: test Denial V4L2 playback'
+  'gstreamer: inspect and exercise GStreamer elements'
+  'gst-plugins-good: MP4 and Matroska demuxers and V4L2 elements'
+  'gst-plugins-bad: video parsers'
+  'gst-plugin-va: optional VA decoder elements'
+  'erhai-iris-vaapi>=0.4.0-2: optional VA driver and erhai-gst-va launcher'
+  'systemd: query power management services'
+)
+conflicts=('erhai-overrides<1-6')
+options=('!debug' '!strip')
+_commit=d86575626fcfb2f550f59762743661f64fbb38f1
+_base="https://raw.githubusercontent.com/shaklow/arch-erhai/$_commit"
+source=("$_base/scripts/erhai-video.py" "$_base/scripts/inspect-power.py"
+        "$_base/tests/test_video.py" "$_base/tests/test_inspect_power.py")
+sha256sums=(
+  '80ddc861b69d9d9ebd020f5717b0483522b71a2dc212a442e4300c58544d0d0a'
+  'b22d9f50baae8a5cc577297ae2c53ad73d64d5e313dce5f215f2792f4f5adac7'
+  '0a9252eb5e9d7124174c3120b4625bc4afcfef67e0eb3ab987c6ccb2e4755b16'
+  '985793d32b7ef53e74bcf4a30da1945e311b2ba7f641eef6b23d977eb4ff7a18'
+)
+
+check() {
+  mkdir -p suite/{scripts,tests}
+  cp erhai-video.py inspect-power.py suite/scripts/
+  cp test_video.py test_inspect_power.py suite/tests/
+  python -m unittest discover -s suite/tests
+  python erhai-video.py --help
+}
+
+package() {
+  install -Dm755 erhai-video.py "$pkgdir/usr/bin/erhai-video"
+  install -Dm755 inspect-power.py "$pkgdir/usr/bin/erhai-power"
+}
