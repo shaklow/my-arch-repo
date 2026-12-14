@@ -1,0 +1,15 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+set -eu
+if (( $# == 0 )); then
+    echo "Usage: erhai-gst-va COMMAND [ARGS...]" >&2
+    exit 2
+fi
+# Do not reuse a registry populated while the vendor filter rejected Iris.
+cache=$(mktemp -d)
+trap 'rm -f -- "$cache/registry.bin"; rmdir -- "$cache"' EXIT
+export GST_REGISTRY="$cache/registry.bin"
+export GST_VA_ALL_DRIVERS=1
+export GST_PLUGIN_FEATURE_RANK="${GST_PLUGIN_FEATURE_RANK:-vah264dec:512,vah265dec:512,vavp9dec:512}"
+export LIBVA_DRIVER_NAME="${LIBVA_DRIVER_NAME:-v4l2}"
+"$@"

@@ -1,0 +1,81 @@
+pkgname=erhai-iris-vaapi
+pkgver=0.4.0
+pkgrel=2
+pkgdesc='VA-API driver for the Qualcomm Iris video engine'
+arch=('aarch64')
+url='https://github.com/phxinyang/qualcomm-iris-vaapi'
+license=('MIT' 'LGPL-2.1-only')
+options=(!debug)
+depends=('libva>=2.23' 'libdrm' 'libglvnd' 'mesa' 'glibc' 'gcc-libs' 'bash' 'coreutils')
+makedepends=('gcc' 'meson' 'ninja' 'pkgconf' 'python' 'patch')
+
+conflicts=('libva-v4l2' 'libva-v4l2-iris')
+optdepends=('libva-utils: examine VA profiles' 'gst-plugin-va: VA GStreamer elements'
+            'gst-plugins-bad: video bitstream parsers')
+
+_commit=4125b1190c66ff7cf46e54c2b6d4076a01d7d1cd
+_base=https://raw.githubusercontent.com/yzddmr6/onepluspad-2pro-mainline/c0285888fde6e0a6e980d8f86f8dc9eef89f9d1a/packaging/iris-vaapi
+source=(
+  "iris-vaapi-$_commit.tar.gz::https://raw.githubusercontent.com/yzddmr6/qualcomm-iris-vaapi/e2c4d8545280dfc812fc14cd34a33c73c7631a06/source.tar.gz"
+  "$_base/0001-pin-archive-build-version.patch"
+  "$_base/0004-rgb-to-nv12-vpp.patch"
+  "$_base/0005-retain-av1-capability-boundary.patch"
+  "$_base/source.json"
+  "$_base/AUTHORS"
+  "$_base/COPYING"
+  "$_base/COPYING.LGPL"
+  "$_base/COPYING.MIT"
+  "$_base/CREDITS"
+  "erhai-gst-va"
+)
+sha256sums=(
+  "71b127e72f17a3056749de13fa68158a9f1d506f986d571f214312b5ee41b104"
+  "bed76c319f4a141b2a53d4d58f2f4bd5d0b4d7bd72d728bc1ba88a0246f98daf"
+  "a2b20f3d0f2f1f248db09cc9e6646b0c91261c8a27dd4da975edec0c0b9a661d"
+  "905de8e582e3e74606133eb66af9c32c4753800170157453310f319bac38675a"
+  "6b8a8f6a34255e5f3be98e88d58b84c3c446e6a961c4309c549d74c3e4ceaa93"
+  "da4faa6b4e884db0261f9691b538a64ae75bdf85b01d7ef06494293b1ea1eec5"
+  "7a44747c8c2ee2c25dfda2aeef3857d574bdbfe6bfe10e22d26b7a25ceb9b5d2"
+  "dc626520dcd53a22f727af3ee42c770e56c97a64fe3adb063799d8ab032fe551"
+  "ab9924bac8cbc21a7723bc210091c71d6ea49b17afd63e82d9cb3b347c11059d"
+  "4fd5d5b1de2f9a2c5ccb5c1d8d1a19a438daca32e5a58ca8b6250939dd0fc145"
+  "974aa051d80b29dc1594e1365ee2854f6461176e6fdcd7998ab7e2dc703e21af"
+)
+
+prepare() {
+  cd "qualcomm-iris-vaapi-$_commit"
+  patch --batch --fuzz=0 -p1 -i "$srcdir/0001-pin-archive-build-version.patch"
+  patch --batch --fuzz=0 -p1 -i "$srcdir/0004-rgb-to-nv12-vpp.patch"
+  patch --batch --fuzz=0 -p1 -i "$srcdir/0005-retain-av1-capability-boundary.patch"
+}
+
+build() {
+  meson setup build "qualcomm-iris-vaapi-$_commit" --prefix=/usr --libdir=lib --buildtype=release
+  python3 - <<'PY'
+import json
+from pathlib import Path
+
+commands = json.loads(Path("build/compile_commands.json").read_text())
+if not any(item["file"].endswith("/iris/gpu_copy.cc") for item in commands):
+    raise SystemExit("the Iris GPU copy engine needs EGL, GLES and GBM")
+PY
+  meson compile -C build
+}
+
+check() {
+  meson test -C build --print-errorlogs session hevc-parameter-sets annexb trace prime-import encode-params encode-session
+  readelf -h build/src/v4l2_drv_video.so | grep -q AArch64
+  readelf --dyn-syms -W build/src/v4l2_drv_video.so | grep __vaDriverInit_
+  ldd -r build/src/v4l2_drv_video.so > build/linked.txt 2>&1
+  if grep -E "not found|undefined symbol" build/linked.txt; then return 1; fi
+}
+
+package() {
+  install -Dm755 "$srcdir/erhai-gst-va" "$pkgdir/usr/bin/erhai-gst-va"
+  local drivers="$pkgdir/usr/lib/dri"
+  install -Dm755 "$srcdir/build/src/v4l2_drv_video.so" "$drivers/v4l2_drv_video.so"
+  ln -s v4l2_drv_video.so "$drivers/msm_drv_video.so"
+  install -Dm644 -t "$pkgdir/usr/share/licenses/$pkgname" \
+    "$srcdir/"{AUTHORS,COPYING,COPYING.LGPL,COPYING.MIT,CREDITS}
+  install -Dm644 "$srcdir/source.json" "$pkgdir/usr/share/doc/$pkgname/source.json"
+}
