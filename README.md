@@ -1,6 +1,6 @@
 # myarchrepo (`shaklow/my-arch-repo`)
 
-基于 GitHub Actions 与 GitHub Releases 构建的多架构（`x86_64` + `aarch64`）个人 `pacman` 软件包仓库，自动根据客户端设备架构匹配对应的 Release（`packages-$arch`）。
+基于 GitHub Actions 与 GitHub Releases 构建的多架构（`x86_64` + `aarch64`）个人 `pacman` 软件包仓库，默认从 Cloudflare R2 获取签名包及索引，GitHub Releases 作为备用源。
 
 ## 已收录软件包
 
@@ -18,7 +18,7 @@
 ### 1. 导入并信任 GPG 公钥
 
 ```bash
-curl -sL https://raw.githubusercontent.com/shaklow/my-arch-repo/main/myarchrepo.gpg | sudo pacman-key --add -
+curl -fsSL https://repo.erenche.one/myarchrepo.gpg | sudo pacman-key --add -
 sudo pacman-key --lsign-key 38E378A8C6A8B675A7409D975E6CB40C1A5C6EF8
 ```
 
@@ -28,7 +28,8 @@ sudo pacman-key --lsign-key 38E378A8C6A8B675A7409D975E6CB40C1A5C6EF8
 
 ```ini
 [myarchrepo]
-SigLevel = Required DatabaseOptional
+SigLevel = Required TrustedOnly
+Server = https://repo.erenche.one/$arch
 Server = https://github.com/shaklow/my-arch-repo/releases/download/packages-$arch
 ```
 
@@ -65,7 +66,8 @@ erhai-gst-va gst-play-1.0 sample.mp4
 
 ```ini
 [myarchrepo-erhai-testing]
-SigLevel = Required DatabaseRequired
+SigLevel = Required TrustedOnly
+Server = https://repo.erenche.one/testing/$arch
 Server = https://github.com/shaklow/my-arch-repo/releases/download/packages-erhai-testing-$arch
 ```
 
@@ -141,19 +143,4 @@ Linux 7.2.15 的旧版本化内核与头文件已从正式索引退役，旧包�
 
 同步程序先核对 GPG 指纹、数据库签名、软件包大小、SHA-256 和签名，上传软件包后再更新索引。它只复制当前索引引用的版本，保留已上传的旧文件，需定期关注桶容量。GitHub Releases 保留完整历史。
 
-首次同步成功后，将以下配置替换原来的同名段。测试源仅供手动选择。
-
-```ini
-[myarchrepo]
-SigLevel = Required TrustedOnly
-Server = https://repo.erenche.one/$arch
-Server = https://github.com/shaklow/my-arch-repo/releases/download/packages-$arch
-
-[myarchrepo-erhai-testing]
-Usage = Sync Search Install
-SigLevel = Required TrustedOnly
-Server = https://repo.erenche.one/testing/$arch
-Server = https://github.com/shaklow/my-arch-repo/releases/download/packages-erhai-testing-$arch
-```
-
-R2 按文件路径提供下载，没有根目录列表。签名公钥位于 [myarchrepo.gpg](https://repo.erenche.one/myarchrepo.gpg)。如果镜像停止同步但仍返回旧索引，请暂时将 GitHub 地址移到第一行。
+[首次同步](https://github.com/shaklow/my-arch-repo/actions/runs/49240779829)后，已从自定义域名复核 28 个软件包及 6 个索引的签名。R2 按文件路径提供下载，没有根目录列表。签名公钥位于 [myarchrepo.gpg](https://repo.erenche.one/myarchrepo.gpg)。如果镜像停止同步但仍返回旧索引，请暂时将 GitHub 地址移到第一行。
