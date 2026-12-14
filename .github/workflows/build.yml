@@ -117,6 +117,7 @@ jobs:
           chown -R builder:builder "$GITHUB_WORKSPACE"
 
       - name: Fetch existing database from GitHub Release
+        id: indexes
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -147,9 +148,36 @@ jobs:
             file="$GITHUB_WORKSPACE/repo_dist/$REPO_NAME.$index.tar.gz"
             if [ -f "$file" ]; then
               gpgv --keyring "$keyring/repo.gpg" "$file.sig" "$file"
+              # A partial Release upload can omit a pacman alias. Only restore
+              # missing files when the surviving half matches this signed pair.
+              alias_name="$REPO_NAME.$index"
+              for suffix in "" .sig; do
+                asset="$alias_name$suffix"
+                if grep -Fxq "$asset" /tmp/existing_assets.txt; then
+                  if ! grep -Fxq "$alias_name" /tmp/existing_assets.txt ||
+                     ! grep -Fxq "$alias_name.sig" /tmp/existing_assets.txt; then
+                    digest="sha256:$(sha256sum "$file$suffix" | cut -d' ' -f1)"
+                    jq -e --arg name "$asset" --arg hash "$digest" \
+                      'any(.assets[]; .name == $name and .digest == $hash)' /tmp/release.json >/dev/null
+                  fi
+                else
+                  mkdir -p missing-indexes
+                  cp "$file$suffix" "missing-indexes/$asset"
+                  echo "repair=true" >> "$GITHUB_OUTPUT"
+                fi
+              done
             fi
           done
           chown -R builder:builder "$GITHUB_WORKSPACE/repo_dist"
+
+      - name: Restore missing signed pacman aliases after interrupted uploads
+        if: steps.indexes.outputs.repair == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.RELEASE_TAG }}
+          make_latest: 'false'
+          overwrite_files: false
+          files: missing-indexes/*
 
       - name: Build packages
         if: matrix.channel == 'main' && !needs.release_targets.outputs.arches && !inputs.erhai_only && !inputs.fluentserial_only
