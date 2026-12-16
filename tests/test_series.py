@@ -1,0 +1,33 @@
+import runpy
+import sys
+import unittest
+from pathlib import Path
+
+scripts = Path(__file__).resolve().parents[1] / "scripts"
+sys.path.insert(0, str(scripts))
+stage = runpy.run_path(str(scripts / "stage-erhai.py"))["channel_packages"]
+
+
+class SeriesTests(unittest.TestCase):
+    def setUp(self):
+        self.main = {"linux-erhai", "linux-erhai-headers", "erhai-boot", "erhai-boot-switch"}
+        self.testing = {"linux-erhai-testing", "linux-erhai-testing-headers"}
+
+    def archive(self, names):
+        return dict(unixnu=True, packages=[name + "-1_epoch_7.3.7-4-aarch64.pkg.tar.xz" for name in names])
+
+    def test_route(self):
+        for names in (self.main, self.main | self.testing):
+            artifact = self.archive(names)
+            self.assertEqual(set(stage("kernel", artifact, "main")), self.main)
+            self.assertEqual(set(stage("kernel", artifact, "testing")), names & self.testing)
+            self.assertEqual(stage("kernel", artifact, "main")["linux-erhai"][1], "1:7.3.7-4")
+
+    def test_bad_pair(self):
+        with self.assertRaises(ValueError):
+            stage("kernel", self.archive(self.main | {"linux-erhai-testing"}), "main")
+        artifact = self.archive(self.main | self.testing)
+        artifact["packages"] = [p.replace("testing-headers-1_epoch", "testing-headers-2_epoch")
+                                for p in artifact["packages"]]
+        with self.assertRaises(ValueError):
+            stage("kernel", artifact, "testing")

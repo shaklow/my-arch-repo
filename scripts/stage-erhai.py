@@ -111,6 +111,17 @@ def package_set(group, artifact):
     elif group == "kernel":
         meta = {"linux-erhai", "linux-erhai-headers"}
         expected = meta | (BOOT_PACKAGES if artifact.get("unixnu") else set())
+        # A single verified input may contain both series. Verify the entire
+        # archive before routing each pair to its own pacman database.
+        if artifact.get("unixnu"):
+            for series in ({"linux-erhai"}, {"linux-erhai", "linux-erhai-testing"}):
+                if names != BOOT_PACKAGES | series | {k + "-headers" for k in series}:
+                    continue
+                if artifact.get("container") or any(
+                    packages[k][1] != packages[k + "-headers"][1] for k in series
+                ):
+                    raise ValueError("Invalid kernel/header pair")
+                return packages
         kernels = {name for name in names - expected
                    if name.startswith("linux-erhai-") and not name.startswith("linux-erhai-headers-")}
         valid = len(kernels) == 1 and names == expected | kernels | {
@@ -161,9 +172,17 @@ def sha256(path):
         return hashlib.file_digest(source, "sha256").hexdigest()
 
 
-def stage_packages(group, artifact, indexed, assets, output):
-    label = artifact["label"]
+def channel_packages(group, artifact, channel):
     packages = package_set(group, artifact)
+    if group != "kernel":
+        return packages
+    testing = {"linux-erhai-testing", "linux-erhai-testing-headers"}
+    return {k: v for k, v in packages.items() if (k in testing) == (channel == "testing")}
+
+
+def stage_packages(group, artifact, indexed, assets, output, channel):
+    label = artifact["label"]
+    packages = channel_packages(group, artifact, channel)
     pending = {}
     has_older_version = False
     for name, (filename, version, architecture) in packages.items():
@@ -223,7 +242,9 @@ def main():
     repo = os.environ["GITHUB_REPOSITORY"]
     assets = set(args.release_assets.read_text().splitlines())
     indexed = indexed_packages(args.database)
-    automatic_inputs = release_inputs({artifact["group"] for artifact in artifacts})
+    automatic_inputs = release_inputs({artifact["group"] for artifact in artifacts} | {"kernel"})
+    if args.channel == "testing" and "kernel" in automatic_inputs:
+        stage_packages("kernel", automatic_inputs["kernel"], indexed, assets, args.database.parent, "testing")
     for pinned in artifacts:
         group = pinned["group"]
         artifact = automatic_inputs.get(group)
@@ -231,7 +252,7 @@ def main():
             artifact_id = pinned["artifact_id"]
             archive_branch = f"https://raw.githubusercontent.com/{repo}/refs/heads/erhai-build-inputs"
             artifact = {**pinned, "url": f"{archive_branch}/{artifact_id}.zip", "label": str(artifact_id)}
-        stage_packages(group, artifact, indexed, assets, args.database.parent)
+        stage_packages(group, artifact, indexed, assets, args.database.parent, args.channel)
 
 
 if __name__ == "__main__":
