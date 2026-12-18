@@ -24,6 +24,7 @@ PACKAGE = re.compile(
     r"(?P<arch>aarch64|x86_64|any)\.pkg\.tar\.(?:zst|xz|gz|bz2|lz4|lrz|lzo|Z)"
 )
 ROLLBACK = re.compile(r"linux-erhai-(?:headers-)?7\.3\.7-perpetua-erhai-[34]")
+MIN_UNREFERENCED_DAYS = 14
 BUSY = {"requested", "waiting", "pending", "queued", "in_progress"}
 
 
@@ -148,7 +149,7 @@ def plan(assets, protected, now, arch):
                 "github_bytes": asset["size"] + signature["size"],
                 "github_asset_ids": [asset["id"], signature["id"]],
                 "days_since_last_asset_change": min_age,
-                "status": "needs_30_day_unreferenced_history" if min_age >= 30 else "too_recent",
+                "status": "needs_14_day_unreferenced_history" if min_age >= MIN_UNREFERENCED_DAYS else "too_recent",
             }
 
 
@@ -198,6 +199,7 @@ def main():
         report = ({"result": "skipped_publish_or_sync_active", "targets": []}
                   if active_publication() else {"result": "preview_only", "targets": targets})
     report["captured_at"] = now.isoformat()
+    report["minimum_unreferenced_days"] = MIN_UNREFERENCED_DAYS
     report["eligible_for_deletion"] = 0  # Upload age is not continuous unreferenced history.
     report["r2_coverage"] = "public HEAD for GitHub-listed candidates only"
     for target in report["targets"]:

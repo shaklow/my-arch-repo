@@ -35,7 +35,7 @@ class Retention(unittest.TestCase):
         candidates = list(preview.plan(assets, {names[5]}, NOW, "aarch64"))
         self.assertEqual([x["file"] for x in candidates], [names[2], names[0]])
         self.assertEqual(candidates[0]["github_bytes"], 256)
-        self.assertEqual(candidates[0]["status"], "needs_30_day_unreferenced_history")
+        self.assertEqual(candidates[0]["status"], "needs_14_day_unreferenced_history")
 
     def test_rollback_pairs_and_non_package_assets_are_not_candidates(self):
         names = [
@@ -53,6 +53,16 @@ class Retention(unittest.TestCase):
         candidate, = preview.plan(assets, set(), NOW, "x86_64")
         self.assertEqual(candidate["days_since_last_asset_change"], 8)
         self.assertEqual(candidate["status"], "too_recent")
+
+    def test_fourteen_day_boundary_is_not_deletion_approval(self):
+        names = [f"tool-{i}-1-x86_64.pkg.tar.zst" for i in range(1, 4)]
+        assets = pairs(names)
+        for name in (names[0], names[0] + ".sig"):
+            assets[name]["updated_at"] = "2026-12-04T00:00:00Z"
+        candidate, = preview.plan(assets, set(), NOW, "x86_64")
+        self.assertEqual(preview.MIN_UNREFERENCED_DAYS, 14)
+        self.assertEqual(candidate["days_since_last_asset_change"], 14)
+        self.assertEqual(candidate["status"], "needs_14_day_unreferenced_history")
 
     def test_incomplete_r2_pair_is_not_counted(self):
         names = [f"tool-{i}-1-x86_64.pkg.tar.zst" for i in range(1, 4)]
