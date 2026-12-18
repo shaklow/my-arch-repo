@@ -38,6 +38,10 @@ on:
         default: false
         type: boolean
 
+concurrency:
+  group: pacman-publish-mirror-retention
+  queue: max
+
 permissions:
   contents: write
 

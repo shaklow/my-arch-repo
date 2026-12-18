@@ -16,8 +16,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: r2-pacman-mirror
-  cancel-in-progress: false
+  group: pacman-publish-mirror-retention
+  queue: max
 
 jobs:
   mirror:

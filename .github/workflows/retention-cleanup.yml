@@ -1,0 +1,68 @@
+name: Clean up unreferenced pacman package pairs
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/retention-cleanup.yml'
+      - 'scripts/retention/cleanup.py'
+  pull_request:
+    paths:
+      - '.github/workflows/retention-cleanup.yml'
+      - '.github/workflows/build.yml'
+      - '.github/workflows/r2.yml'
+      - 'scripts/retention/**'
+      - 'tests/test_retention_cleanup.py'
+  workflow_run:
+    workflows: ["Sync signed pacman repositories to R2"]
+    types: [completed]
+    branches: [main]
+  schedule:
+    - cron: '43 2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -v
+  cleanup:
+    needs: tests
+    if: github.repository == 'shaklow/my-arch-repo' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')
+    permissions:
+      contents: write
+      actions: read
+    concurrency:
+      group: pacman-publish-mirror-retention
+      queue: max
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Record observations and prune eligible files without editing indexes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+          AWS_EC2_METADATA_DISABLED: 'true'
+        run: |
+          set -euo pipefail
+          test -n "$AWS_ACCESS_KEY_ID" && test -n "$AWS_SECRET_ACCESS_KEY"
+          python3 scripts/retention/cleanup.py --apply --output retention-cleanup.json
+          {
+            echo '## Pacman retention'
+            echo
+            echo '```json'
+            cat retention-cleanup.json
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

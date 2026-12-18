@@ -84,7 +84,8 @@ def verify(path, home):
         raise ValueError(f"Unexpected signer for {path.name}")
 
 
-def signed_indexes(prefix, home):
+def signed_indexes(prefix, home, fetch=None):
+    fetch = bytes_from if fetch is None else fetch
     tag, repo = TARGETS[prefix]
     origins = (f"https://github.com/{REPO}/releases/download/{tag}", f"{MIRROR}/{prefix}")
     tables = {}
@@ -95,7 +96,7 @@ def signed_indexes(prefix, home):
                 name = repo + ext
                 path = Path(tmp) / f"{index}-{name}"
                 for suffix in ("", ".sig"):
-                    payload = bytes_from(f"{origin}/{name}{suffix}")
+                    payload = fetch(f"{origin}/{name}{suffix}")
                     if len(payload) > 32 * 1024 * 1024:
                         raise ValueError(f"{prefix}: oversized index")
                     Path(str(path) + suffix).write_bytes(payload)

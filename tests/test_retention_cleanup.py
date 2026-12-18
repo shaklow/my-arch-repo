@@ -1,0 +1,107 @@
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+import tempfile
+import sys
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts/retention"))
+import cleanup
+
+START = datetime(2026, 12, 18, tzinfo=timezone.utc)
+OLD = (START - timedelta(days=40)).isoformat()
+FILE = "tool-1-1-aarch64.pkg.tar.zst"
+PAIR = {"github": {"entries": [(10, "sha256:a", 200), (11, "sha256:b", 100)],
+                  "updated": OLD, "bytes": 300}}
+
+
+def github(names):
+    assets = {}
+    for i, name in enumerate(names, 1):
+        for suffix in ("", ".sig"):
+            stamp = (START - timedelta(days=40 - i)).isoformat()
+            assets[name + suffix] = {"id": 2 * i + bool(suffix), "digest": "sha256:abc",
+                                    "size": 20, "state": "uploaded",
+                                    "created_at": stamp, "updated_at": stamp}
+    return assets
+
+
+def r2(names):
+    return {n+s: {"ETag": f"etag{i}{s}", "LastModified": (START - timedelta(days=40 - i)).isoformat(),
+                  "Size": 20}
+            for i, n in enumerate(names, 1) for s in ("", ".sig")}
+
+
+class Cleanup(unittest.TestCase):
+    def timeline(self, days=14):
+        state = {}
+        for day in range(days + 1):
+            state, eligible = cleanup.advance(state, "same", {FILE: PAIR}, START + timedelta(days=day))
+            if day < 14:
+                self.assertEqual(eligible, [])
+        return state, eligible
+
+    def test_exact_14_days_needs_continuous_observation_not_old_upload(self):
+        state, eligible = self.timeline()
+        self.assertEqual(eligible, [FILE])
+
+    def test_observation_gap_and_generation_change_restart(self):
+        state, _ = self.timeline()
+        _, eligible = cleanup.advance(state, "same", {FILE: PAIR}, START + timedelta(days=16))
+        self.assertEqual(eligible, [])
+        _, eligible = cleanup.advance(state, "new", {FILE: PAIR}, START + timedelta(days=15))
+        self.assertEqual(eligible, [])
+
+    def test_asset_replacement_restarts_and_referenced_file_loses_history(self):
+        state, _ = self.timeline()
+        new = {"github": {**PAIR["github"], "entries": [(12, "sha256:n", 2)]}}
+        _, eligible = cleanup.advance(state, "same", {FILE: new}, START + timedelta(days=15))
+        self.assertEqual(eligible, [])
+        state, _ = cleanup.advance(state, "same", {}, START + timedelta(days=15))
+        _, eligible = cleanup.advance(state, "same", {FILE: PAIR}, START + timedelta(days=16))
+        self.assertEqual(eligible, [])
+
+    def test_cross_mirror_protection_and_r2_only_candidates(self):
+        names = [f"tool-{i}-1-aarch64.pkg.tar.zst" for i in range(1, 7)]
+        gh = github([names[0], names[1], names[4], names[5]])
+        r = r2([names[0], names[2], names[3], names[4]])
+        result = cleanup.search_pairs("aarch64", {names[1]}, gh, r)
+        self.assertEqual(set(result), {names[0], names[2]})
+        self.assertIn("r2", result[names[2]])
+        self.assertNotIn("github", result[names[2]])
+
+    def test_keep_incomplete_pairs_and_rollback_even_if_many_versions(self):
+        names = [f"tool-{i}-1-aarch64.pkg.tar.zst" for i in range(1, 4)]
+        rollback = [f"linux-erhai-headers-7.3.7-perpetua-erhai-3-7.3.7-{i}-aarch64.pkg.tar.xz"
+                    for i in range(1, 5)]
+        r = r2([names[0]])
+        del r[names[0]]
+        self.assertEqual(cleanup.search_pairs("aarch64", set(), github(names + rollback), r), {})
+
+    def test_still_present_after_delete_fails(self):
+        tag = "packages-aarch64"
+        assets = github([FILE])
+        entry = cleanup.search_pairs("aarch64", set(), assets, {})
+        pair = {"entries": [(assets[n]["id"], assets[n]["digest"], assets[n]["size"])
+                            for n in (FILE, FILE + ".sig")]}
+        with patch.object(cleanup, "asset_list", return_value=assets), \
+             patch.object(cleanup, "subprocess") as cli, patch.object(cleanup, "r2_assets", return_value={}):
+            with self.assertRaisesRegex(ValueError, "still exists"):
+                cleanup.purge("aarch64", FILE, {"github": pair})
+            self.assertEqual(cli.run.call_count, 2)
+
+    def test_first_apply_only_writes_observation_no_delete(self):
+        with tempfile.TemporaryDirectory() as dp, \
+             patch.object(cleanup, "active_publication", return_value=False), \
+             patch.object(cleanup, "read_state", return_value={}), \
+             patch.object(cleanup, "scan", return_value={"aarch64": ("g", {FILE: PAIR})}), \
+             patch.object(cleanup, "put") as put, patch.object(cleanup, "purge") as purge:
+            root = Path(dp)
+            report = cleanup.execute(root, root / "state.json", True)
+            self.assertEqual(report["deleted"], [])
+            put.assert_called_once()
+            purge.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()
