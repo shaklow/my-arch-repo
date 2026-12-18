@@ -1,0 +1,35 @@
+name: Preview old pacman package retention
+
+on:
+  pull_request:
+    paths:
+      - 'scripts/retention/**'
+      - 'tests/test_retention_preview.py'
+      - '.github/workflows/retention-preview.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover -s tests -p test_retention_preview.py -v
+      - name: Inventory GitHub and the public R2 mirror without writing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 scripts/retention/preview.py --output retention-preview.json
+          {
+            echo '## Old package retention (preview only)'
+            echo
+            echo '```json'
+            cat retention-preview.json
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
