@@ -7,6 +7,8 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts/retention"))
 import cleanup
+import preview
+from retired_erhai import RETIRED, retirement_names
 
 START = datetime(2026, 12, 18, tzinfo=timezone.utc)
 OLD = (START - timedelta(days=40)).isoformat()
@@ -45,12 +47,34 @@ class Cleanup(unittest.TestCase):
         state, eligible = self.timeline()
         self.assertEqual(eligible, [FILE])
 
-    def test_observation_gap_and_generation_change_restart(self):
+    def test_gap_restarts_but_unrelated_index_change_does_not(self):
         state, _ = self.timeline()
         _, eligible = cleanup.advance(state, "same", {FILE: PAIR}, START + timedelta(days=16))
         self.assertEqual(eligible, [])
         _, eligible = cleanup.advance(state, "new", {FILE: PAIR}, START + timedelta(days=15))
-        self.assertEqual(eligible, [])
+        self.assertEqual(eligible, [FILE])
+
+    def test_rollouts_preserve_only_continuously_unreferenced_pairs(self):
+        state = {}
+        second = "another-" + FILE
+        for day in range(15):
+            items = {FILE: PAIR, second: PAIR}
+            if day == 7:
+                del items[second]
+            state, eligible = cleanup.advance(state, str(day), items, START + timedelta(days=day))
+        self.assertEqual(eligible, [FILE])
+
+    def test_exact_retired_files_still_require_observation_and_pair_checks(self):
+        names = list(cleanup.RETIRED.values())
+        self.assertEqual(len(names), 6)
+        gh, r = github(names), r2(names)
+        candidates = cleanup.search_pairs("aarch64", set(), gh, r)
+        self.assertEqual(set(candidates), set(names))
+        self.assertEqual(cleanup.advance({}, "first", candidates, START)[1], [])
+        self.assertFalse(cleanup.search_pairs("testing/aarch64", set(), gh, r))
+        del r[names[1] + ".sig"]
+        kept = cleanup.search_pairs("aarch64", {names[0]}, gh, r)
+        self.assertEqual(set(kept), set(names[2:]))
 
     def test_asset_replacement_restarts_and_referenced_file_loses_history(self):
         state, _ = self.timeline()
@@ -77,6 +101,30 @@ class Cleanup(unittest.TestCase):
         r = r2([names[0]])
         del r[names[0]]
         self.assertEqual(cleanup.search_pairs("aarch64", set(), github(names + rollback), r), {})
+
+    def test_retirement_scope_and_dependency_check(self):
+        packages = {n: {} for n in ("linux-erhai", "linux-erhai-headers", "erhai-boot")}
+        packages.update({n: {"%FILENAME%": f} for n, f in RETIRED.items()})
+        self.assertEqual(retirement_names(packages), sorted(RETIRED))
+        legacy = "linux-erhai-7.3.7-perpetua-erhai-1"
+        packages["linux-erhai"]["%DEPENDS%"] = legacy + "=1:7.3.7-1"
+        with self.assertRaises(ValueError):
+            retirement_names(packages)
+        packages["linux-erhai"].clear()
+        packages[legacy]["%FILENAME%"] = "other-build"
+        self.assertNotIn(legacy, retirement_names(packages))
+        del packages["erhai-boot"]
+        with self.assertRaises(ValueError):
+            retirement_names(packages)
+
+    def test_retirement_preview_matches_cleanup(self):
+        names = list(RETIRED.values())
+        assets = github(names)
+        for name, asset in assets.items():
+            asset["name"] = name
+        previewed = preview.plan(assets, {names[0]}, START, "aarch64", prefix="aarch64")
+        self.assertEqual({row["file"] for row in previewed}, set(names[1:]))
+        self.assertFalse(list(preview.plan(assets, set(), START, "aarch64", prefix="testing/aarch64")))
 
     def test_still_present_after_delete_fails(self):
         tag = "packages-aarch64"

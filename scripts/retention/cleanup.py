@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 from time import time_ns
 
-from preview import (MIN_UNREFERENCED_DAYS, PACKAGE, REPO, ROLLBACK, TARGETS,
+from preview import (MIN_UNREFERENCED_DAYS, PACKAGE, REPO, RETIRED, ROLLBACK, TARGETS,
                      active_publication, asset_list, bytes_from, signed_indexes, utc)
 from sync import aws, put
 
@@ -100,7 +100,9 @@ def search_pairs(prefix, current, gh, r2):
             inventory.setdefault(filename, {})[side] = {
                 "entries": entries, "bytes": bytes_used, "updated": max(stamp).isoformat(),
             }
-            groups.setdefault(name, []).append((version_time, filename))
+            # Only these exact main-channel files bypass the two-version floor.
+            if prefix != "aarch64" or RETIRED.get(name) != filename:
+                groups.setdefault(name, []).append((version_time, filename))
         for versions in groups.values():
             # Union of two most recently uploaded versions per site; aliases for
             # one version count once and are all kept if that version is protected.
@@ -121,12 +123,16 @@ def search_pairs(prefix, current, gh, r2):
 
 
 def advance(previous, generation, candidates, now):
-    """Any gap, index rollout, asset replacement or reappearance restarts observation."""
+    """Keep history across unrelated index changes, only for unchanged candidates.
+
+    scan() excludes every referenced or protected file. Replacing records on
+    each scan drops its history if it ceases to be a candidate on either site.
+    The generation still protects the pre-delete snapshot check.
+    """
     records = {}
     eligible = []
     last = utc(previous["checked_at"]) if previous else None
-    continuous = (last is not None and timedelta(0) <= now - last <= MAX_GAP
-                  and previous["generation"] == generation)
+    continuous = last is not None and timedelta(0) <= now - last <= MAX_GAP
     for filename, pair in sorted(candidates.items()):
         fingerprint = identity(pair)
         key = digest(filename.encode())

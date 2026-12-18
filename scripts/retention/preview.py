@@ -16,6 +16,7 @@ from urllib.request import Request, urlopen
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "r2"))
 from sync import KEY, REPO, TARGETS, indexed_packages
+from retired_erhai import RETIRED
 
 MIRROR = "https://repo.erenche.one"
 PACKAGE = re.compile(
@@ -126,7 +127,7 @@ def utc(value):
     return datetime.fromisoformat(value.replace("Z", "+00:00"))
 
 
-def plan(assets, protected, now, arch):
+def plan(assets, protected, now, arch, *, prefix=None):
     groups = {}
     for filename, asset in assets.items():
         match = PACKAGE.fullmatch(filename)
@@ -143,7 +144,14 @@ def plan(assets, protected, now, arch):
     for family, pairs in sorted(groups.items()):
         # Preserve the last two uploaded historical versions, even for retired package names.
         pairs.sort(key=lambda pair: (utc(pair[0]["created_at"]), pair[0]["id"]), reverse=True)
-        for asset, signature in pairs[2:]:
+        kept = set()
+        for asset, signature in pairs:
+            if prefix != "aarch64" or RETIRED.get(family) != asset["name"]:
+                match = PACKAGE.fullmatch(asset["name"])
+                version = (match["ver"].replace("_epoch_", ":"), match["rel"])
+                if version in kept or len(kept) < 2:
+                    kept.add(version)
+                    continue
             min_age = (now - max(utc(entry["updated_at"]) for entry in (asset, signature))).days
             yield {
                 "file": asset["name"],
@@ -159,7 +167,7 @@ def inspect(prefix, home, now):
     current, snapshot = signed_indexes(prefix, home)
     assets = asset_list(tag)
     candidates = list(plan(assets, {p["%FILENAME%"] for p in current.values()},
-                           now, prefix.rsplit("/", 1)[-1]))
+                           now, prefix.rsplit("/", 1)[-1], prefix=prefix))
     for entry in candidates:
         name = entry["file"]
         sizes = [mirror_size(prefix, assets[key]) for key in (name, name + ".sig")]

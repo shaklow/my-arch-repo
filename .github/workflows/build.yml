@@ -281,8 +281,12 @@ jobs:
           cd "$GITHUB_WORKSPACE/repo_dist"
           shopt -s nullglob
           pkgs=(*.pkg.tar.zst *.pkg.tar.xz)
-          if [ "${#pkgs[@]}" -eq 0 ]; then
-            echo "No built packages found."
+          retired=""
+          if [[ $RELEASE_TAG == packages-aarch64 && -f $REPO_NAME.db.tar.gz ]]; then
+            retired=$(python "$GITHUB_WORKSPACE/scripts/retired_erhai.py" "$REPO_NAME.db.tar.gz" "$REPO_NAME.files.tar.gz")
+          fi
+          if [[ ${#pkgs[@]} -eq 0 && -z $retired ]]; then
+            echo "No packages or index changes."
             exit 0
           fi
 
@@ -296,14 +300,20 @@ jobs:
           for pkg in "${pkgs[@]}"; do
             gpg --batch --yes --no-armor --local-user "$SIGNING_KEY" --detach-sign "$pkg"
           done
-          repo-add -s -k "$SIGNING_KEY" --include-sigs "${REPO_NAME}.db.tar.gz" "${pkgs[@]}"
+          if (( ${#pkgs[@]} )); then
+            repo-add -s -k "$SIGNING_KEY" --include-sigs "${REPO_NAME}.db.tar.gz" "${pkgs[@]}"
+            echo 'packages=true' >> "$GITHUB_OUTPUT"
+          fi
           if [[ $RELEASE_TAG == packages-aarch64 ]]; then
             obsolete=$(PYTHONPATH="$GITHUB_WORKSPACE/scripts" python - "${REPO_NAME}.db.tar.gz" <<'PY'
           import sys
           from pathlib import Path
           from repo_index import indexed_packages
+          from retired_erhai import retirement_names
 
           packages = indexed_packages(Path(sys.argv[1]))
+          for name in retirement_names(packages):
+              print(name)
           # Phonewave clients update these names directly from denial-phone.
           # Keep all historical package files and signatures for recovery.
           if "erhai-overrides" in packages:
@@ -319,7 +329,21 @@ jobs:
             )
             if [[ -n $obsolete ]]; then
               mapfile -t obsolete_packages <<< "$obsolete"
+              cp "${REPO_NAME}.db.tar.gz" "$GNUPGHOME/before-removal.tar.gz"
               repo-remove -s -k "$SIGNING_KEY" "${REPO_NAME}.db.tar.gz" "${obsolete_packages[@]}"
+              PYTHONPATH="$GITHUB_WORKSPACE/scripts" python - "$GNUPGHOME/before-removal.tar.gz" "$REPO_NAME" "${obsolete_packages[@]}" <<'PY'
+          import sys
+          from pathlib import Path
+          from repo_index import indexed_packages
+
+          previous, repo, *removed = sys.argv[1:]
+          expected = indexed_packages(Path(previous))
+          for name in removed:
+              del expected[name]
+          for kind in ("db", "files"):
+              if not expected or indexed_packages(Path(f"{repo}.{kind}.tar.gz")) != expected:
+                  raise SystemExit(f"Unexpected {kind} contents after package retirement")
+          PY
             fi
           fi
 
@@ -334,7 +358,7 @@ jobs:
           echo 'updated=true' >> "$GITHUB_OUTPUT"
 
       - name: Upload signed packages to GitHub Releases
-        if: steps.sign.outputs.updated == 'true'
+        if: steps.sign.outputs.packages == 'true'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.RELEASE_TAG }}
