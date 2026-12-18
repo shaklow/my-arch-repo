@@ -1,4 +1,5 @@
 name: One-time Phonewave retirement 2026-12-18
+# Resume safely after a stale public read-back of Release assets.
 
 on:
   push:

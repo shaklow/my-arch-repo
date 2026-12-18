@@ -6,10 +6,13 @@ import re
 import subprocess
 import tarfile
 import tempfile
+from time import time_ns
+from urllib.parse import quote
 
 import preview
 from preview import TARGETS, REPO, indexed_packages, signed_indexes
-from sync import aws, download, sync, KEY
+import sync as mirror
+from sync import aws, sync, KEY
 
 PREFIX = "aarch64"
 TAG, DB = TARGETS[PREFIX]
@@ -23,6 +26,31 @@ PURGE = (
     "stylus-link-2026.12.05.r4-1-aarch64.pkg.tar.zst",
     "weatherd-2026.12.10.r1-1-aarch64.pkg.tar.zst",
 )
+
+_original_bytes_from = preview.bytes_from
+
+
+def fresh_bytes(url):
+    return _original_bytes_from(f"{url}?phonewave_retirement={time_ns()}")
+
+
+preview.bytes_from = fresh_bytes
+
+
+def download(tag, name, dest):
+    if not re.fullmatch(r"[a-zA-Z0-9_@+.-]+", name) or name.startswith("."):
+        raise ValueError(f"Bad asset name: {name!r}")
+    path = dest / name
+    # Some package objects can exceed the preview reader's index size limit.
+    with preview.request(
+        f"https://github.com/{REPO}/releases/download/{tag}/{quote(name)}?phonewave_retirement={time_ns()}"
+    ) as response, path.open("wb") as file:
+        import shutil
+        shutil.copyfileobj(response, file)
+    return path
+
+
+mirror.download = download
 
 
 def run(*args, **kw):
@@ -85,8 +113,33 @@ def require_purge_unreferenced(home):
                 raise ValueError(f"Retirement incomplete: {sorted(set(current) & RETIRE)}")
 
 
+def github_current(home, dest):
+    dest.mkdir()
+    tables = []
+    for extension in (".db", ".files"):
+        name = DB + extension
+        path = download(TAG, name, dest)
+        sig = download(TAG, name + ".sig", dest)
+        preview.verify(path, home)
+        if path.read_bytes() != download(TAG, name + ".tar.gz", dest).read_bytes() or (
+            sig.read_bytes() != download(TAG, name + ".tar.gz.sig", dest).read_bytes()
+        ):
+            raise ValueError(f"GitHub aliases differ: {name}")
+        tables.append(indexed_packages(path))
+    if not tables[0] or tables[0] != tables[1]:
+        raise ValueError("GitHub indexes differ")
+    return tables[0]
+
+
 def publish(home, temp, dry):
+    github = github_current(home, temp / "github-fresh")
+    validate_current(github)
+    if not set(github) & RETIRE:
+        print("All seven already absent from verified GitHub indexes; no re-upload", flush=True)
+        return
     current = indexes(home)
+    if current != github:
+        raise ValueError("GitHub changed between checks")
     remove = set(current) & RETIRE
     print("Index-only retirement:", sorted(remove), flush=True)
     if not remove:
