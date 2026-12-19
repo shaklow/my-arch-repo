@@ -116,7 +116,7 @@ sudo pacman -Syu myarchrepo-erhai-testing/{mesa,vulkan-freedreno,vulkan-swrast,v
 ## 新增或更新二进制软件包
 
 1. 在 `pkgs/<pkg-name>/` 下放置 `PKGBUILD`（以及 `.SRCINFO`、`.install` 等文件）。
-2. 推送到 `main` 分支后，GitHub Actions 会自动检测当前架构是否受支持、增量构建未发布版本的包、使用 GPG 签名并分别更新 `packages-x86_64` 和 `packages-aarch64` / `packages-aarch64` Release。
+2. 推送到 `main` 分支后，GitHub Actions 会自动检测当前架构是否受支持、增量构建未发布版本的包、使用 GPG 签名并更新 `packages-x86_64` / `packages-aarch64` Release。
 3. 如需重新编译 `pkgs/` 下已有的 PKGBUILD，可在 GitHub Actions 页面手动触发工作流并勾选 `force_rebuild`。
 
 ## Paru 源码配方仓库
@@ -146,7 +146,7 @@ paru -S myarchrepo-src/steam-arm64
 
 ## Linux Wallpaper Engine GUI 自动更新
 
-GUI 的 `main` 每次推送都会请求构建。软件源从最新提交构建 x86_64 Arch 包，运行 Go 测试，通过后签名并分别更新 `packages-x86_64` 和 `packages-aarch64`。包版本包含提交数和短 SHA，已发布的版本会跳过。每 6 小时也会检查一次更新。[触发工作流](https://github.com/shaklow/linux-wallpaperengine-gui/actions/workflows/publish-myarchrepo.yml) · [构建和发布工作流](https://github.com/shaklow/my-arch-repo/actions/workflows/build.yml)
+GUI 的 `main` 每次推送都会请求构建。软件源从最新提交构建 x86_64 Arch 包，运行 Go 测试，通过后签名并更新 `packages-x86_64`。包版本包含提交数和短 SHA，已发布的版本会跳过。每 6 小时也会检查一次更新。[触发工作流](https://github.com/shaklow/linux-wallpaperengine-gui/actions/workflows/publish-myarchrepo.yml) · [构建和发布工作流](https://github.com/shaklow/my-arch-repo/actions/workflows/build.yml)
 
 即时触发使用 GUI 仓库的 Actions Secret `MYARCHREPO_DISPATCH_TOKEN`，令牌只需对 `shaklow/my-arch-repo` 有 **Actions: Read and write** 权限。也可以在软件源的工作流中勾选 `wallpaperengine_gui_only` 手动发布。
 
