@@ -1,0 +1,10 @@
+[Trigger]
+Type = Package
+Operation = Install
+Operation = Upgrade
+Target = erhai-firmware
+
+[Action]
+Description = Refreshing Erhai initramfs after firmware changes...
+When = PostTransaction
+Exec = /usr/bin/sh -c "if test -x /usr/bin/erhai-boot; then exec /usr/bin/erhai-boot sync-series; fi"

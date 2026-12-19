@@ -1,0 +1,45 @@
+pkgname=erhai-firmware
+pkgver=157
+pkgrel=1
+pkgdesc='Denial Mobile Erhai boot firmware and device-local DSP loader for UniXNU'
+arch=('aarch64')
+url='https://github.com/denialwm/phonewave/tree/8ad05d07263b6338f8b6d995c986e9bc5171655b/devices/erhai'
+license=('LicenseRef-Vendor-Firmware')
+depends=('python' 'systemd' 'kmod' 'util-linux' 'mkinitcpio' 'bash' 'coreutils')
+makedepends=('erofs-utils')
+conflicts=('erhai-firmware-local')
+replaces=('erhai-firmware-local')
+options=(!strip !debug)
+source=("https://packages.denialwm.org/images/boot/erhai/erhai-boot-$pkgver.zip"
+        extract.py firmware.sha256 verify.py erhai-firmware stock-firmware.sha256
+        erhai-dsp.conf erhai-dsp.service load-dsp 94-erhai-firmware.hook)
+noextract=("erhai-boot-$pkgver.zip")
+sha256sums=(
+  '40c8f798d8448caf04284552614c37e334956ccd997d46861706ec28d46fe6d9'
+  '123320e130df0687564eed600cfe9c8cf87871285ae8df7043891a7be481ed8f'
+  'b729832b543ff075be4c6d109bcf710eba8332a647fcb50fb7ac05c636376a11'
+  '20c003dafcba45efcf7dd7749a7cb856de6b9f742f2a354706e8d0490dc0d598'
+  '671cced5f50006e3cc0b0bbd0c7130a17e2541878a622bae06140a676c04ac84'
+  '86ae4417501ec9fec737ce88c5fb2fce1618143ce45dea585750b9e1b8e92ba9'
+  '43f9064b3e140c4e87f0fdfd6cdc0b851dd2410264696e7577058a5d11a3e64b'
+  'b6de2a9a4b8fdeedca0eac756e889522620de0bf96cecc4b105919b76965d38e'
+  'ceff07299f981c1f478d3daaaa02b8f04426fd2a567c933cba85e1bd8015f1b0'
+  'de38824a0181bae14ed32afcc912539ad3ab31d59b52668b54002f9a815957bc'
+)
+package() {
+  python extract.py "erhai-boot-$pkgver.zip" "$pkgdir"
+  install -Dm644 verify.py "$pkgdir/usr/lib/erhai/firmware/verify.py"
+  install -Dm755 load-dsp "$pkgdir/usr/lib/erhai/firmware/load-dsp"
+  install -Dm644 stock-firmware.sha256 "$pkgdir/usr/share/erhai-firmware/stock-firmware.sha256"
+  install -Dm644 erhai-firmware "$pkgdir/usr/lib/initcpio/install/erhai-firmware"
+  install -Dm644 erhai-dsp.conf "$pkgdir/usr/lib/modprobe.d/erhai-dsp.conf"
+  install -Dm644 erhai-dsp.service "$pkgdir/usr/lib/systemd/system/erhai-dsp.service"
+  install -Dm644 94-erhai-firmware.hook "$pkgdir/usr/share/libalpm/hooks/94-erhai-firmware.hook"
+  install -d "$pkgdir/usr/lib/systemd/system/multi-user.target.wants"
+  ln -s ../erhai-dsp.service "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/"
+  # Firmware loader searches updates/ first, then falls back to static board files.
+  for dir in qcom/sm8750 qcom/sm8750/oneplus; do
+    install -d "$pkgdir/usr/lib/firmware/updates/$dir"
+    ln -s /run/erhai-modem/image "$pkgdir/usr/lib/firmware/updates/$dir/erhai"
+  done
+}

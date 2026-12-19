@@ -46,7 +46,7 @@ sudo pacman -S arm-compiler-for-embedded
 sudo pacman -Syu linux-erhai linux-erhai-headers erhai-boot erhai-boot-switch
 ```
 
-固件、传感器 ROM 和单台设备的校准数据按安装指南在本地准备。OPD2413 三系统启动仍待实机验证。 [UniXNU 安装与迁移](https://github.com/shaklow/arch-erhai/blob/arch-erhai-unixnu/docs/unixnu.md)
+`erhai-firmware` 通过 Denial [Erhai 专用启动镜像](https://packages.denialwm.org/images/boot/erhai/) 提供 Wi-Fi、蓝牙、显示与计算相关固件、触控和音频文件。安装时替换 `erhai-firmware-local`。启动时只读加载本机 modem 分区的 DSP 固件。传感器配置和校准留在本机。OPD2413 三系统启动仍待实机验证。 [UniXNU 安装与迁移](https://github.com/shaklow/arch-erhai/blob/arch-erhai-unixnu/docs/unixnu.md)
 
 ### Erhai 可选诊断工具
 

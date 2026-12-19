@@ -1,0 +1,11 @@
+[Unit]
+Description=Load Erhai DSP firmware from the tablet modem partition
+After=local-fs.target systemd-udev-trigger.service
+Before=hexagonrpcd@adsp.service hexagonrpcd-stock-sensors@adsp.service steinerd.service
+ConditionPathExists=/sys/firmware/devicetree/base
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/erhai/firmware/load-dsp
+RemainAfterExit=yes
+TimeoutStartSec=40

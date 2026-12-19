@@ -1,0 +1,19 @@
+#!/usr/bin/bash
+
+build() {
+    local paths path
+    add_file /usr/lib/modprobe.d/erhai-dsp.conf || return 1
+    paths=$(python3 /usr/lib/erhai/firmware/verify.py --installed-paths \
+        /usr/share/erhai-firmware/firmware-manifest.json) || return 1
+    while IFS= read -r path; do
+        add_file "$path" || return 1
+    done <<< "$paths"
+}
+
+help() {
+    cat <<'HELP'
+Include the Denial Mobile Erhai firmware needed before the root
+filesystem is mounted, after verifying the installed files against the
+pinned manifest.
+HELP
+}
