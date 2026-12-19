@@ -5,7 +5,7 @@
 ## 已收录软件包
 
 - `arm-compiler-for-embedded` (`6.24`): Arm Compiler for Embedded (`armclang`)，支持 `x86_64` 与 `aarch64`（Arch Linux / Arch Linux ARM）。
-- `fluent-serial-assistant`（仅 `x86_64`）：串口调试助手，支持波形、图像、多会话画布和 MCP。[Fluent Serial Assistant](https://github.com/shaklow/FluentSerialAssistant)
+- `fluent-serial-assistant`（`x86_64`、`aarch64`）：串口调试助手，支持波形、图像、多会话画布和 MCP。[Fluent Serial Assistant](https://github.com/shaklow/FluentSerialAssistant)
 - `linux-wallpaperengine-gui`（仅 `x86_64`）：来自 shaklow 分支的动态壁纸管理器，支持 Noctalia 壁纸取色。[Linux Wallpaper Engine GUI](https://github.com/shaklow/linux-wallpaperengine-gui)
 - Arch Erhai UniXNU（仅 `aarch64`）收录 Arch Erhai 内核、配套头文件、`erhai-boot`、`erhai-boot-switch` 和 OPD2413 设备包。 [UniXNU 安装指南](https://github.com/shaklow/arch-erhai/blob/arch-erhai-unixnu/docs/unixnu.md)
 
@@ -116,7 +116,7 @@ sudo pacman -Syu myarchrepo-erhai-testing/{mesa,vulkan-freedreno,vulkan-swrast,v
 ## 新增或更新二进制软件包
 
 1. 在 `pkgs/<pkg-name>/` 下放置 `PKGBUILD`（以及 `.SRCINFO`、`.install` 等文件）。
-2. 推送到 `main` 分支后，GitHub Actions 会自动检测当前架构是否受支持、增量构建未发布版本的包、使用 GPG 签名并更新 `packages-x86_64` / `packages-aarch64` Release。
+2. 推送到 `main` 分支后，GitHub Actions 会自动检测当前架构是否受支持、增量构建未发布版本的包、使用 GPG 签名并分别更新 `packages-x86_64` 和 `packages-aarch64` / `packages-aarch64` Release。
 3. 如需重新编译 `pkgs/` 下已有的 PKGBUILD，可在 GitHub Actions 页面手动触发工作流并勾选 `force_rebuild`。
 
 ## Paru 源码配方仓库
@@ -140,13 +140,13 @@ paru -S myarchrepo-src/steam-arm64
 
 ## Fluent Serial Assistant 自动更新
 
-上游 `main` 的 Arch 构建和安装检查通过并发布 x86_64 输入包后，会用 `ERHAI_REPO_DISPATCH_TOKEN` 触发本仓库导入。本仓库核对构建来源、SHA-256、包名、版本和架构，再使用现有密钥签名并更新 `packages-x86_64`。如需重试，可在 Actions 中运行 **Build and Release Pacman Repo** 并勾选 `fluentserial_only`。[上游触发工作流](https://github.com/shaklow/FluentSerialAssistant/actions/workflows/dispatch-myarchrepo.yml) · [导入工作流](https://github.com/shaklow/my-arch-repo/actions/workflows/build.yml)
+上游 `main` 的 Arch 构建和安装检查通过并发布 x86_64 和 aarch64 输入包后，会用 `ERHAI_REPO_DISPATCH_TOKEN` 触发本仓库导入。本仓库核对构建来源、SHA-256、包名、版本和架构，再使用现有密钥签名并分别更新 `packages-x86_64` 和 `packages-aarch64`。如需重试，可在 Actions 中运行 **Build and Release Pacman Repo** 并勾选 `fluentserial_only`。[上游触发工作流](https://github.com/shaklow/FluentSerialAssistant/actions/workflows/dispatch-myarchrepo.yml) · [导入工作流](https://github.com/shaklow/my-arch-repo/actions/workflows/build.yml)
 
 配置好本源后，用 `sudo pacman -Syu myarchrepo/fluent-serial-assistant` 安装或升级。
 
 ## Linux Wallpaper Engine GUI 自动更新
 
-GUI 的 `main` 每次推送都会请求构建。软件源从最新提交构建 x86_64 Arch 包，运行 Go 测试，通过后签名并更新 `packages-x86_64`。包版本包含提交数和短 SHA，已发布的版本会跳过。每 6 小时也会检查一次更新。[触发工作流](https://github.com/shaklow/linux-wallpaperengine-gui/actions/workflows/publish-myarchrepo.yml) · [构建和发布工作流](https://github.com/shaklow/my-arch-repo/actions/workflows/build.yml)
+GUI 的 `main` 每次推送都会请求构建。软件源从最新提交构建 x86_64 Arch 包，运行 Go 测试，通过后签名并分别更新 `packages-x86_64` 和 `packages-aarch64`。包版本包含提交数和短 SHA，已发布的版本会跳过。每 6 小时也会检查一次更新。[触发工作流](https://github.com/shaklow/linux-wallpaperengine-gui/actions/workflows/publish-myarchrepo.yml) · [构建和发布工作流](https://github.com/shaklow/my-arch-repo/actions/workflows/build.yml)
 
 即时触发使用 GUI 仓库的 Actions Secret `MYARCHREPO_DISPATCH_TOKEN`，令牌只需对 `shaklow/my-arch-repo` 有 **Actions: Read and write** 权限。也可以在软件源的工作流中勾选 `wallpaperengine_gui_only` 手动发布。
 

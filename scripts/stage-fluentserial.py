@@ -1,4 +1,4 @@
-"""Stage a tested x86_64 Fluent Serial Assistant package for signing."""
+"""Stage a tested Fluent Serial Assistant package for signing."""
 
 import argparse
 import hashlib
@@ -19,7 +19,7 @@ NAME = "fluent-serial-assistant"
 MAX_PACKAGE_BYTES = 128 * 1024 * 1024
 PACKAGE = re.compile(
     r"fluent-serial-assistant-([0-9]+(?:\.[0-9]+){2,3}\.r[0-9]+\.g([0-9a-f]{12,40})"
-    r"-[0-9]+(?:\.[0-9]+)*)-x86_64\.pkg\.tar\.zst"
+    r"-[0-9]+(?:\.[0-9]+)*)-(x86_64|aarch64)\.pkg\.tar\.zst"
 )
 
 
@@ -37,7 +37,7 @@ def github_json(path, allow_missing=False):
         raise
 
 
-def latest_release():
+def latest_release(arch):
     result = github_json(
         "actions/workflows/archlinux.yml/runs?branch=main&status=success&per_page=10",
         allow_missing=True,
@@ -55,7 +55,7 @@ def latest_release():
             or not re.fullmatch(r"[0-9a-f]{40}", revision)
         ):
             continue
-        tag = f"fluentserial-arch-x86_64-{run['id']}-{run['run_attempt']}"
+        tag = f"fluentserial-arch-{arch}-{run['id']}-{run['run_attempt']}"
         release = github_json(f"releases/tags/{tag}", allow_missing=True)
         if release is None:
             continue
@@ -70,6 +70,7 @@ def latest_release():
         digest = re.fullmatch(r"sha256:([0-9a-f]{64})", asset.get("digest") or "")
         if (
             not match
+            or match.group(3) != arch
             or not revision.startswith(match.group(2))
             or not digest
             or asset["state"] != "uploaded"
@@ -80,8 +81,8 @@ def latest_release():
     return None
 
 
-def stage_package(database, release_assets):
-    package = latest_release()
+def stage_package(database, release_assets, arch):
+    package = latest_release(arch)
     if not package:
         print("No tested Fluent Serial Assistant release is available yet.", flush=True)
         return
@@ -115,7 +116,7 @@ def stage_package(database, release_assets):
         metadata = set(subprocess.check_output(
             ["bsdtar", "-xOf", candidate, ".PKGINFO"], text=True
         ).splitlines())
-        if not {f"pkgname = {NAME}", f"pkgver = {version}", "arch = x86_64"} <= metadata:
+        if not {f"pkgname = {NAME}", f"pkgver = {version}", f"arch = {arch}"} <= metadata:
             raise ValueError(f"Unexpected package metadata in {filename}")
         candidate.replace(database.parent / filename)
     print(f"{tag}: staged {filename}", flush=True)
@@ -125,8 +126,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("database", type=Path)
     parser.add_argument("release_assets", type=Path)
+    parser.add_argument("--arch", choices=("x86_64", "aarch64"), required=True)
     args = parser.parse_args()
-    stage_package(args.database, set(args.release_assets.read_text().splitlines()))
+    stage_package(args.database, set(args.release_assets.read_text().splitlines()), args.arch)
 
 
 if __name__ == "__main__":

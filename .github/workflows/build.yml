@@ -86,8 +86,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        arch: ${{ fromJSON(needs.release_targets.outputs.arches || (inputs.fluentserial_only && '["x86_64"]' || inputs.erhai_only && '["aarch64"]' || '["x86_64","aarch64"]')) }}
-        channel: ${{ fromJSON(needs.release_targets.outputs.arches && '["main"]' || '["main","testing"]') }}
+        arch: ${{ fromJSON(needs.release_targets.outputs.arches || (inputs.erhai_only && '["aarch64"]' || '["x86_64","aarch64"]')) }}
+        channel: ${{ fromJSON((needs.release_targets.outputs.arches || inputs.fluentserial_only) && '["main"]' || '["main","testing"]') }}
         exclude:
           - arch: x86_64
             channel: testing
@@ -244,7 +244,7 @@ jobs:
           done
 
       - name: Stage Erhai ARM64 packages
-        if: matrix.arch == 'aarch64' && !needs.release_targets.outputs.arches
+        if: matrix.arch == 'aarch64' && !inputs.fluentserial_only && !needs.release_targets.outputs.arches
         env:
           ERHAI_CHANNEL: ${{ matrix.channel }}
         run: |
@@ -252,10 +252,10 @@ jobs:
             python scripts/stage-erhai.py "$ERHAI_CHANNEL" \
             "repo_dist/$REPO_NAME.db.tar.gz" /tmp/existing_assets.txt
 
-      - name: Stage Fluent Serial Assistant x86_64
-        if: matrix.arch == 'x86_64' && matrix.channel == 'main' && !needs.release_targets.outputs.arches
+      - name: Stage Fluent Serial Assistant for ${{ matrix.arch }}
+        if: matrix.channel == 'main' && !inputs.erhai_only && !needs.release_targets.outputs.arches
         run: |
-          sudo -Hu builder python scripts/stage-fluentserial.py \
+          sudo -Hu builder python scripts/stage-fluentserial.py --arch '${{ matrix.arch }}' \
             "repo_dist/$REPO_NAME.db.tar.gz" /tmp/existing_assets.txt
 
       - name: Stage packages from configured GitHub Releases
