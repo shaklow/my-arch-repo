@@ -1,12 +1,16 @@
 pkgname=steam-arm64
 pkgver=1796769581
-pkgrel=3
+pkgrel=4
 pkgdesc='Valve Steam public-beta launcher and bootstrap for Linux ARM64'
 arch=('aarch64')
 url='https://store.steampowered.com/about/'
 license=('LicenseRef-steam-subscriber-agreement')
 depends=('bash' 'coreutils' 'findutils' 'gawk' 'libarchive' 'util-linux'
-         'libglvnd' 'libx11' 'libxext' 'libxrender' 'libxcb')
+         'libglvnd' 'libx11' 'libxext' 'libxrender' 'libxcb'
+         'at-spi2-core' 'cairo' 'fontconfig' 'gdk-pixbuf2' 'glib2'
+         'pango' 'libxcomposite' 'libxcursor' 'libxdamage' 'libxfixes'
+         'libxi' 'libxinerama' 'libxrandr' 'libxtst' 'libpipewire'
+         'libpulse' 'libdrm' 'libva' 'libvdpau' 'bzip2')
 makedepends=('curl')
 conflicts=('steam-arm64-bootstrap')
 replaces=('steam-arm64-bootstrap')
@@ -14,7 +18,7 @@ replaces=('steam-arm64-bootstrap')
 _manifest=steam_client_publicbeta_linuxarm64
 _cdn=https://client-update.steamstatic.com
 source=('steam-arm64' 'steam-arm64.desktop' "$_manifest")
-sha256sums=('aec304d4fdeffde56c902468ae5879e8aab7476ad1b98a7494b5adb2afc72118'
+sha256sums=('56405ad51aa5c4d428d4ae0a40c104f57a4a2d3137c3a92db1a2c8e3abc6be88'
             'e587651e8e67ca003d3ee2417facd7230bb0a8515c952e965498e25924bb559d'
             '80b165f40db60e02ff8f840b7121aeff5d3b02c4e518d5926efb2074d1b06758')
 
@@ -47,7 +51,21 @@ package() {
   install -Dm755 "$srcdir/steam-arm64" "$pkgdir/usr/bin/steam-arm64"
   install -Dm644 "$srcdir/steam-arm64.desktop" "$pkgdir/usr/share/applications/steam-arm64.desktop"
   install -Dm644 "$srcdir/$_manifest" "$pkgdir/usr/share/steam-arm64/$_manifest"
-  local archive
+  # Valve stores versioned files without the SONAME links in the zip.
+  # Keep only GTK 2 and GDK 2 on the client path, never the runtime's libc.
+  local archive lib soname dest
+  local runtime
+  runtime=$(awk -F'"' '$2 == "file" && $4 ~ /^runtime_steamrtarm64_linuxarm64[.]zip[.]/ {print $4}' "$srcdir/$_manifest")
+  [[ $runtime =~ ^runtime_steamrtarm64_linuxarm64[.]zip[.][0-9a-f]{40}$ ]] || return 1
+  local platform=steamrtarm64/pv-runtime/steam-runtime-steamrt/steamrt3c_platform_3c.0.20261110.268876
+  install -d "$pkgdir/usr/lib/steam-arm64"
+  for lib in gtk gdk; do
+    soname="lib$lib-x11-2.0.so.0"
+    dest="$pkgdir/usr/lib/steam-arm64/$soname"
+    bsdtar -xOf "$srcdir/$runtime" "$platform/files/lib/aarch64-linux-gnu/$soname.2400.33" > "$dest"
+    LC_ALL=C readelf -d "$dest" | grep -F "Library soname: [$soname]" || return 1
+    chmod 644 "$dest"
+  done
   for archive in "${noextract[@]}"; do
     install -Dm644 "$srcdir/$archive" "$pkgdir/usr/share/steam-arm64/bootstrap/$archive"
   done

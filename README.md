@@ -160,6 +160,13 @@ GUI 的 `main` 每次推送都会请求构建。软件源从最新提交构建 x
 
 按上面的 Paru 源码仓库步骤安装后，运行 `steam-arm64`。构建时 `makepkg` 从 Valve CDN 下载约 531 MiB 并校验 SHA-256，把引导压缩包安装到 `/usr/share/steam-arm64/bootstrap`。首次启动将它们解包到用户目录，随后由 Steam 自更新。若已克隆仓库，也可以用 `paru -Bi ./pkgbuilds/steam-arm64` 本地构建安装。 [源码配方](pkgbuilds/steam-arm64/PKGBUILD)
 
+从 `1796769581-4` 起，构建时会从已校验的 Valve ARM64 运行时中提取 GTK 2 和 GDK 2，安装在 `/usr/lib/steam-arm64`。若旧版报错 `libgtk-x11-2.0.so.0: cannot open shared object file`，刷新配方并重新安装即可。已有客户端和游戏保留，无需清空用户目录。可用下面的命令检查其他缺失的库。
+
+```bash
+rt="${XDG_DATA_HOME:-$HOME/.local/share}/Steam-ARM64/steamrtarm64"
+LD_LIBRARY_PATH="$rt:$rt/libs:/usr/lib/steam-arm64" ldd "$rt/steamui.so" | grep -E 'not found|lib(gtk|gdk)-x11'
+```
+
 ## GitHub Releases 自动更新
 
 GitHub Actions 每 6 小时检查清单中各项目的最新正式发布，校验 Arch 包的 SHA-256、名称、版本和架构，再用本仓库的密钥签名并更新对应架构的软件源。完整发布的现有版本会跳过。如需立即检查，可手动运行 **Build and Release Pacman Repo** 并勾选 `github_releases_only`。其他直接在 GitHub Releases 提供 Arch 包的项目，在来源清单中登记仓库、目标架构和包名即可。 [来源清单](pkgs/github-releases.json) · [导入工作流](https://github.com/shaklow/my-arch-repo/actions/workflows/build.yml)
