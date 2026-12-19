@@ -1,6 +1,6 @@
 pkgname=steam-arm64
 pkgver=1796769581
-pkgrel=4
+pkgrel=5
 pkgdesc='Valve Steam public-beta launcher and bootstrap for Linux ARM64'
 arch=('aarch64')
 url='https://store.steampowered.com/about/'
@@ -10,7 +10,9 @@ depends=('bash' 'coreutils' 'findutils' 'gawk' 'libarchive' 'util-linux'
          'at-spi2-core' 'cairo' 'fontconfig' 'gdk-pixbuf2' 'glib2'
          'pango' 'libxcomposite' 'libxcursor' 'libxdamage' 'libxfixes'
          'libxi' 'libxinerama' 'libxrandr' 'libxtst' 'libpipewire'
-         'libpulse' 'libdrm' 'libva' 'libvdpau' 'bzip2')
+         'libpulse' 'libdrm' 'libva' 'libvdpau' 'bzip2'
+         'libibus' 'nss' 'nspr' 'libcups' 'alsa-lib'
+         'mesa' 'libxkbcommon' 'dbus' 'expat')
 makedepends=('curl')
 conflicts=('steam-arm64-bootstrap')
 replaces=('steam-arm64-bootstrap')
@@ -18,7 +20,7 @@ replaces=('steam-arm64-bootstrap')
 _manifest=steam_client_publicbeta_linuxarm64
 _cdn=https://client-update.steamstatic.com
 source=('steam-arm64' 'steam-arm64.desktop' "$_manifest")
-sha256sums=('56405ad51aa5c4d428d4ae0a40c104f57a4a2d3137c3a92db1a2c8e3abc6be88'
+sha256sums=('86de320af66b8cc6b3f303179bcae7e66f5a50f5472c9c38f47ca9521f6e108f'
             'e587651e8e67ca003d3ee2417facd7230bb0a8515c952e965498e25924bb559d'
             '80b165f40db60e02ff8f840b7121aeff5d3b02c4e518d5926efb2074d1b06758')
 
@@ -42,6 +44,8 @@ check() {
   for archive in "${noextract[@]}"; do
     bsdtar -tf "$srcdir/$archive" >> "$files"
   done
+  grep -Fx 'steamrtarm64/libcef.so' "$files"
+  grep -Fx 'steamrtarm64/pv-runtime/steam-runtime-steamrt/bin/steam-runtime-launcher-service' "$files"
   grep -E '(^|[/\\])steamrtarm64[/\\]+steam$' "$files"
   grep -E '(^|[/\\])steamrtarm64[/\\]+steamwebhelper$' "$files"
   grep -E '(^|[/\\])linuxarm64[/\\]+steamclient\.so$' "$files"

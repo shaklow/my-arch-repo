@@ -86,7 +86,23 @@ fi
 
 cd -- "$steam_root"
 export LD_LIBRARY_PATH="$steam_root/steamrtarm64:$steam_root/steamrtarm64/libs:/usr/lib/steam-arm64${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+# The native client invokes Steam Runtime tools by name, including after
+# self-updates. Keep their PATH local to Steam and its child processes.
+runtime_bin="$steam_root/steamrtarm64/pv-runtime/steam-runtime-steamrt/bin"
+export PATH="$runtime_bin:$PATH"
 while true; do
+  if [[ ! -x $runtime_bin/steam-runtime-launcher-service ]]; then
+    printf 'steam-arm64: missing or non-executable runtime service: %s\n' \
+      "$runtime_bin/steam-runtime-launcher-service" >&2
+  fi
+  # Valve redirects helper stderr to a separate log on every retry.
+  # Surface missing libraries here before the client starts the retry loop.
+  helper="$steam_root/steamrtarm64/steamwebhelper"
+  if [[ -x $helper && -x /usr/lib/ld-linux-aarch64.so.1 ]]; then
+    /usr/lib/ld-linux-aarch64.so.1 --list "$helper" >/dev/null ||
+      printf 'steam-arm64: steamwebhelper dependency check failed; see %s\n' \
+        "$steam_root/logs/steamwebhelper.log" >&2
+  fi
   status=0
   "$client" "$@" || status=$?
   # Steam exits with 42 when a self-update needs a restart.

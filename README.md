@@ -167,6 +167,8 @@ rt="${XDG_DATA_HOME:-$HOME/.local/share}/Steam-ARM64/steamrtarm64"
 LD_LIBRARY_PATH="$rt:$rt/libs:/usr/lib/steam-arm64" ldd "$rt/steamui.so" | grep -E 'not found|lib(gtk|gdk)-x11'
 ```
 
+从 `1796769581-5` 起，启动器为 Steam 子进程设置 Valve 自带的运行时工具路径，并检查 `steamwebhelper` 的动态依赖。如果网页反复重启或提示 `Failed creating offscreen shared JS context`，先查看 `tail -n 60 ~/.steam/steam/logs/steamwebhelper.log`。旧包缺少 `libibus-1.0.so.5` 时，可先用 `sudo pacman -S --needed libibus` 补齐，再更新配方。无需切换输入法。
+
 ## GitHub Releases 自动更新
 
 GitHub Actions 每 6 小时检查清单中各项目的最新正式发布，校验 Arch 包的 SHA-256、名称、版本和架构，再用本仓库的密钥签名并更新对应架构的软件源。完整发布的现有版本会跳过。如需立即检查，可手动运行 **Build and Release Pacman Repo** 并勾选 `github_releases_only`。其他直接在 GitHub Releases 提供 Arch 包的项目，在来源清单中登记仓库、目标架构和包名即可。 [来源清单](pkgs/github-releases.json) · [导入工作流](https://github.com/shaklow/my-arch-repo/actions/workflows/build.yml)
