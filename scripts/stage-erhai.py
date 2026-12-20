@@ -112,9 +112,10 @@ def package_set(group, artifact):
         meta = {"linux-erhai", "linux-erhai-headers"}
         expected = meta | (BOOT_PACKAGES if artifact.get("unixnu") else set())
         # A single verified input may contain both series. Verify the entire
-        # archive before routing each pair to its own pacman database.
+        # archive before publishing both current series in the main database.
         if artifact.get("unixnu"):
-            for series in ({"linux-erhai"}, {"linux-erhai", "linux-erhai-testing"}):
+            for series in ({"linux-erhai"}, {"linux-erhai", "linux-erhai-lts"},
+                           {"linux-erhai", "linux-erhai-testing"}):
                 if names != BOOT_PACKAGES | series | {k + "-headers" for k in series}:
                     continue
                 if artifact.get("container") or any(

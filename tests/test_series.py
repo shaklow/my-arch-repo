@@ -23,6 +23,21 @@ class SeriesTests(unittest.TestCase):
             self.assertEqual(set(stage("kernel", artifact, "testing")), names & self.testing)
             self.assertEqual(stage("kernel", artifact, "main")["linux-erhai"][1], "1:7.3.7-4")
 
+    def test_lts_joins_main_with_independent_release(self):
+        names = self.main | {"linux-erhai-lts", "linux-erhai-lts-headers"}
+        artifact = self.archive(names)
+        artifact["packages"] = [p.replace("7.3.7-4", "7.3.7-1") if "-lts-" in p else p
+                                for p in artifact["packages"]]
+        self.assertEqual(set(stage("kernel", artifact, "main")), names)
+        self.assertEqual(stage("kernel", artifact, "testing"), {})
+        for invalid in (names - {"linux-erhai-lts-headers"}, names | self.testing):
+            with self.assertRaises(ValueError):
+                stage("kernel", self.archive(invalid), "main")
+        artifact["packages"] = [p.replace("lts-headers-1_epoch", "lts-headers-2_epoch")
+                                for p in artifact["packages"]]
+        with self.assertRaises(ValueError):
+            stage("kernel", artifact, "main")
+
     def test_bad_pair(self):
         with self.assertRaises(ValueError):
             stage("kernel", self.archive(self.main | {"linux-erhai-testing"}), "main")
