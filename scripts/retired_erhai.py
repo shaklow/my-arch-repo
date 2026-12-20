@@ -10,6 +10,8 @@ RETIRED = {
     for release, version in (
         ("7.3.7-perpetua-erhai-1", "1_epoch_7.3.7-1"),
         ("7.3.7-perpetua-erhai-2", "1_epoch_7.3.7-2"),
+        ("7.3.7-perpetua-erhai-3", "1_epoch_7.3.7-3"),
+        ("7.3.7-perpetua-erhai-4", "1_epoch_7.3.7-4"),
         ("7.4.0-rc2-erhai-dev-arch-erhai-v102", "7.4.0rc2-1"),
     )
     for headers in ("", "headers-")

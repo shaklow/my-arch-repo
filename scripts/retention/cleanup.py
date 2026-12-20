@@ -8,8 +8,8 @@ import subprocess
 import tempfile
 from time import time_ns
 
-from preview import (MIN_UNREFERENCED_DAYS, PACKAGE, REPO, RETIRED, ROLLBACK, TARGETS,
-                     active_publication, asset_list, bytes_from, signed_indexes, utc)
+from preview import (MIN_UNREFERENCED_DAYS, PACKAGE, REPO, RETIRED, TARGETS,
+                     active_publication, asset_list, bytes_from, protected_rollback, signed_indexes, utc)
 from sync import aws, put
 
 STATE = "_retention/v1.json"
@@ -77,7 +77,7 @@ def search_pairs(prefix, current, gh, r2):
             if not parsed or parsed["arch"] not in (arch, "any") or filename in current:
                 continue
             name = parsed["name"]
-            if ROLLBACK.fullmatch(name):
+            if protected_rollback(prefix, name, filename):
                 preserve.add(filename)
                 continue
             signature = listing.get(filename + ".sig")

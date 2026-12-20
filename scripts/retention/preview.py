@@ -127,6 +127,13 @@ def utc(value):
     return datetime.fromisoformat(value.replace("Z", "+00:00"))
 
 
+def protected_rollback(prefix, name, filename):
+    # Only the exact retired builds in the stable ARM64 channel may age out.
+    return ROLLBACK.fullmatch(name) and not (
+        prefix == "aarch64" and RETIRED.get(name) == filename
+    )
+
+
 def plan(assets, protected, now, arch, *, prefix=None):
     groups = {}
     for filename, asset in assets.items():
@@ -137,7 +144,7 @@ def plan(assets, protected, now, arch, *, prefix=None):
         if not signature or asset["state"] != "uploaded" or signature["state"] != "uploaded":
             continue
         family = match["name"]
-        if ROLLBACK.fullmatch(family):
+        if protected_rollback(prefix, family, filename):
             continue
         groups.setdefault(family, []).append((asset, signature))
 

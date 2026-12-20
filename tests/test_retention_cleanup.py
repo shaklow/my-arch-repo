@@ -66,7 +66,7 @@ class Cleanup(unittest.TestCase):
 
     def test_exact_retired_files_still_require_observation_and_pair_checks(self):
         names = list(cleanup.RETIRED.values())
-        self.assertEqual(len(names), 6)
+        self.assertEqual(len(names), 10)
         gh, r = github(names), r2(names)
         candidates = cleanup.search_pairs("aarch64", set(), gh, r)
         self.assertEqual(set(candidates), set(names))
@@ -101,6 +101,19 @@ class Cleanup(unittest.TestCase):
         r = r2([names[0]])
         del r[names[0]]
         self.assertEqual(cleanup.search_pairs("aarch64", set(), github(names + rollback), r), {})
+
+    def test_perpetua_retirement_preserves_fixed_names(self):
+        packages = {"erhai-boot": {}}
+        legacy = set()
+        for rev in (3, 4):
+            suffix = f"1_epoch_7.3.7-{rev}-aarch64.pkg.tar.xz"
+            for base in ("linux-erhai", "linux-erhai-headers"):
+                name = f"{base}-7.3.7-perpetua-erhai-{rev}"
+                packages[name] = {"%FILENAME%": f"{name}-{suffix}"}
+                legacy.add(name)
+                for fixed in (base, base.replace("linux-erhai", "linux-erhai-testing")):
+                    packages[fixed] = {"%FILENAME%": f"{fixed}-{suffix}"}
+            self.assertEqual(retirement_names(packages), sorted(legacy))
 
     def test_retirement_scope_and_dependency_check(self):
         packages = {n: {} for n in ("linux-erhai", "linux-erhai-headers", "erhai-boot")}
