@@ -15,7 +15,7 @@ source=("gslapper-$pkgver.tar.gz::https://codeload.github.com/Nomadcxx/gSlapper/
 sha256sums=('dec2321847c857f98c305423e6fb876d34eb5684ecafc1891c1d7da739c17c38')
 
 build() {
-    arch-meson "gSlapper-$pkgver" build -Dbuildtype=release
+    arch-meson "gSlapper-$pkgver" build
     meson compile -C build
 }
 

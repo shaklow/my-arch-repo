@@ -7,8 +7,29 @@
 - `arm-compiler-for-embedded` (`6.24`): Arm Compiler for Embedded (`armclang`)，支持 `x86_64` 与 `aarch64`（Arch Linux / Arch Linux ARM）。
 - `fluent-serial-assistant`（`x86_64`、`aarch64`）：串口调试助手，支持波形、图像、多会话画布和 MCP。[Fluent Serial Assistant](https://github.com/shaklow/FluentSerialAssistant)
 - `linux-wallpaperengine-gui`（仅 `x86_64`）：来自 shaklow 分支的动态壁纸管理器，支持 Noctalia 壁纸取色。[Linux Wallpaper Engine GUI](https://github.com/shaklow/linux-wallpaperengine-gui)
+- [gSlapper](#gslapperarm64)（仅 `aarch64`）可选的 Wayland 视频与图片壁纸工具。
 - `wayland-fps`（`x86_64`、`aarch64`）：Wayland/Umbriel 呈现帧率探针，支持自动定位 Wayland 显示与自定义采样间隔。
 - Arch Erhai UniXNU（仅 `aarch64`）收录 Arch Erhai 内核、配套头文件、`erhai-boot`、`erhai-boot-switch`、`erhai-session-switch` 和 OPD2413 设备包。 [UniXNU 安装指南](https://github.com/shaklow/arch-erhai/blob/arch-erhai-unixnu/docs/unixnu.md)
+
+## gSlapper（ARM64）
+
+[上游](https://github.com/Nomadcxx/gSlapper) 的稳定版由[统一发布工作流](.github/workflows/build.yml)每 6 小时检查一次。[构建脚本](scripts/stage-gslapper.py)核对正式版标签和上游主分支的源码校验值，使用[本地配方](packaging/gslapper/PKGBUILD)在 ARM64 上编译、运行 Meson 测试并检查两个可执行文件。仅提供可选软件包，不自动启用用户服务。
+
+在 Umbriel 图形会话内运行，按实际路径替换视频文件名。若已有壁纸服务占用背景图层，先暂停它再测试。
+
+```sh
+sudo pacman -Syu --needed gslapper
+gslapper -o "no-audio loop" DSI-1 "$HOME/Videos/wallpaper.mp4"
+```
+
+按 Ctrl+C 退出。后续用 `sudo pacman -Syu` 更新。GStreamer 自动选择解码器。使用 H.264 视频检查实际解码路径时可运行
+
+```sh
+env GST_DEBUG_NO_COLOR=1 GST_DEBUG="GST_ELEMENT_FACTORY:4,decodebin:5" gslapper -o "no-audio loop" DSI-1 "$HOME/Videos/wallpaper.mp4" 2>gslapper-gst.log
+grep -Ei 'v4l2.*dec|va.*h264dec|avdec_h264|openh264dec' gslapper-gst.log
+```
+
+检查播放成功时最终连接的解码器，仅列出候选插件不能证明硬解生效。`avdec_h264` 和 `openh264dec` 为软解。V4L2 和 VA 路径需在设备上核实，参见 [Erhai 视频检查](https://github.com/shaklow/arch-erhai/blob/arch-erhai-unixnu/docs/video.md)。日志可能包含本机文件路径。
 
 ## Denial Mobile（aarch64）
 
