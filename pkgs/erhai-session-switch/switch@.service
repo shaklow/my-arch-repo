@@ -1,0 +1,7 @@
+[Unit]
+Description=Switch Erhai graphical session to %i
+After=systemd-logind.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/erhai-session/apply-switch %i

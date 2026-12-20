@@ -7,11 +7,28 @@
 - `arm-compiler-for-embedded` (`6.24`): Arm Compiler for Embedded (`armclang`)，支持 `x86_64` 与 `aarch64`（Arch Linux / Arch Linux ARM）。
 - `fluent-serial-assistant`（`x86_64`、`aarch64`）：串口调试助手，支持波形、图像、多会话画布和 MCP。[Fluent Serial Assistant](https://github.com/shaklow/FluentSerialAssistant)
 - `linux-wallpaperengine-gui`（仅 `x86_64`）：来自 shaklow 分支的动态壁纸管理器，支持 Noctalia 壁纸取色。[Linux Wallpaper Engine GUI](https://github.com/shaklow/linux-wallpaperengine-gui)
-- Arch Erhai UniXNU（仅 `aarch64`）收录 Arch Erhai 内核、配套头文件、`erhai-boot`、`erhai-boot-switch` 和 OPD2413 设备包。 [UniXNU 安装指南](https://github.com/shaklow/arch-erhai/blob/arch-erhai-unixnu/docs/unixnu.md)
+- Arch Erhai UniXNU（仅 `aarch64`）收录 Arch Erhai 内核、配套头文件、`erhai-boot`、`erhai-boot-switch`、`erhai-session-switch` 和 OPD2413 设备包。 [UniXNU 安装指南](https://github.com/shaklow/arch-erhai/blob/arch-erhai-unixnu/docs/unixnu.md)
 
 ## Denial Mobile（aarch64）
 
 新版 Arch Erhai 使用 Denial 官方的 `[denial]` 和 `[denial-phone]`，由 Phonewave 负责桌面及移动服务更新。本站提供 `erhai-overrides`、UniXNU 工具和设备内核。首次发布适配包时从本源索引移除 battery-stats、stylus-link 和 weatherd，保留历史下载。不要在旧 SDDM 镜像上直接启用完整手机源。请参阅[新镜像说明](https://github.com/shaklow/arch-erhai/blob/arch-erhai-unixnu/docs/desktop.md)。
+
+### Erhai 会话切换
+
+[erhai-session-switch](pkgs/erhai-session-switch/PKGBUILD) 提供 `erhai-session`，用于在 tty1 上的 Denial 与 Umbriel 会话之间切换。安装后：
+
+```sh
+sudo pacman -Syu --needed erhai-session-switch
+erhai-session status
+sudo erhai-session umbriel      # 切换并设为开机默认
+sudo erhai-session denial
+sudo erhai-session toggle
+sudo erhai-session -t umbriel   # 临时切换，不修改开机默认
+sudo erhai-session -t denial
+sudo erhai-session -t toggle
+```
+
+持久切换会启用目标会话服务并禁用另一个；`-t` 临时切换不修改 `denial.service` 和 `umbriel-session.service` 的开机启用状态。目标会话已经运行时，命令只返回说明，不停止或重启任何服务；持久模式仅补设开机默认。切换由独立的 systemd 一次性服务执行，避免停止当前会话时中断操作。两个会话服务互斥占用 tty1；使用前需已安装 `denial`、`umbriel` 和所需的 `noctalia` shell。
 
 ## 客户端配置
 

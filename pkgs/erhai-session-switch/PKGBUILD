@@ -1,0 +1,49 @@
+pkgname=erhai-session-switch
+pkgver=1.0.0
+pkgrel=3
+pkgdesc='One-click switch between Denial and Umbriel sessions on Arch Erhai'
+arch=('aarch64')
+url='https://github.com/shaklow/my-arch-repo'
+license=('0BSD')
+options=(!strip !debug)
+depends=('bash' 'systemd')
+optdepends=(
+  'denial: Denial phone session'
+  'umbriel: Umbriel Wayland compositor'
+)
+source=(
+  'erhai-session.sh'
+  'apply-switch.sh'
+  'umbriel-session.service'
+  'umbriel-user.conf'
+  'denial-conflict.conf'
+  'switch@.service'
+  'LICENSE'
+)
+sha256sums=(
+  '4ecebd195e3949e05deb59a1bfcf50f6d80360d243e1f4070e17b276f7410574'
+  '8b28f7b37cae3190dd4429ddabf7d2d5a6280c762bb0084ed54733b48f51abd1'
+  '72ab5c6ff6b09625f4d7341da403c31f813e46f2b190983d2a3c798c99b284a7'
+  'b607848f7a82429f9320a83e16fbf9306a383c50b6e7108df363afc302fed9db'
+  'c9b8ca02cbaeeb9e83bad0dc500cfe4d1a36c92c735d452dec97ac6f6e37ac06'
+  '3319798dc1b8083f2e55ad3da7b7c7390fce726d7d00601b6b30c21b0764e524'
+  'd1dc7ba21ac036422830410139f127e0f301fd210c11eefa6738baf01eff3010'
+)
+
+check() {
+  bash -n erhai-session.sh apply-switch.sh
+}
+
+package() {
+  install -Dm755 "$srcdir/erhai-session.sh" "$pkgdir/usr/bin/erhai-session"
+  install -Dm755 "$srcdir/apply-switch.sh" "$pkgdir/usr/lib/erhai-session/apply-switch"
+  install -Dm644 "$srcdir/umbriel-session.service" \
+    "$pkgdir/usr/lib/systemd/system/umbriel-session.service"
+  install -Dm644 "$srcdir/umbriel-user.conf" \
+    "$pkgdir/usr/lib/systemd/system/umbriel-session.service.d/user.conf"
+  install -Dm644 "$srcdir/denial-conflict.conf" \
+    "$pkgdir/usr/lib/systemd/system/denial.service.d/10-umbriel-conflict.conf"
+  install -Dm644 "$srcdir/switch@.service" \
+    "$pkgdir/usr/lib/systemd/system/erhai-session-switch@.service"
+  install -Dm644 "$srcdir/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}
