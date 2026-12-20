@@ -282,8 +282,8 @@ jobs:
           shopt -s nullglob
           pkgs=(*.pkg.tar.zst *.pkg.tar.xz)
           retired=""
-          if [[ $RELEASE_TAG == packages-aarch64 && -f $REPO_NAME.db.tar.gz ]]; then
-            retired=$(python "$GITHUB_WORKSPACE/scripts/retired_erhai.py" "$REPO_NAME.db.tar.gz" "$REPO_NAME.files.tar.gz")
+          if [[ "${{ matrix.arch }}" == aarch64 && -f $REPO_NAME.db.tar.gz ]]; then
+            retired=$(python "$GITHUB_WORKSPACE/scripts/retired_erhai.py" "$REPO_NAME.db.tar.gz" "$REPO_NAME.files.tar.gz" "${{ matrix.channel }}")
           fi
           if [[ ${#pkgs[@]} -eq 0 && -z $retired ]]; then
             echo "No packages or index changes."
@@ -304,16 +304,18 @@ jobs:
             repo-add -s -k "$SIGNING_KEY" --include-sigs "${REPO_NAME}.db.tar.gz" "${pkgs[@]}"
             echo 'packages=true' >> "$GITHUB_OUTPUT"
           fi
-          if [[ $RELEASE_TAG == packages-aarch64 ]]; then
-            obsolete=$(PYTHONPATH="$GITHUB_WORKSPACE/scripts" python - "${REPO_NAME}.db.tar.gz" <<'PY'
+          if [[ "${{ matrix.arch }}" == aarch64 ]]; then
+            obsolete=$(PYTHONPATH="$GITHUB_WORKSPACE/scripts" python - "${REPO_NAME}.db.tar.gz" "${{ matrix.channel }}" <<'PY'
           import sys
           from pathlib import Path
           from repo_index import indexed_packages
           from retired_erhai import retirement_names
 
           packages = indexed_packages(Path(sys.argv[1]))
-          for name in retirement_names(packages):
+          for name in retirement_names(packages, sys.argv[2]):
               print(name)
+          if sys.argv[2] == "testing":
+              sys.exit(0)
           # Phonewave clients update these names directly from denial-phone.
           # Keep all historical package files and signatures for recovery.
           if "erhai-overrides" in packages:

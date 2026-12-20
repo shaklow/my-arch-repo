@@ -8,6 +8,9 @@ sys.path.insert(0, str(scripts))
 stage = runpy.run_path(str(scripts / "stage-erhai.py"))["channel_packages"]
 
 
+from retired_erhai import TESTING, retirement_names
+
+
 class SeriesTests(unittest.TestCase):
     def setUp(self):
         self.main = {"linux-erhai", "linux-erhai-headers", "erhai-boot", "erhai-boot-switch"}
@@ -37,6 +40,23 @@ class SeriesTests(unittest.TestCase):
                                 for p in artifact["packages"]]
         with self.assertRaises(ValueError):
             stage("kernel", artifact, "main")
+
+    def test_retire_testing_preserves_mesa_and_main(self):
+        indexed = {k: {"%FILENAME%": v} for k, v in TESTING.items()}
+        indexed["mesa"] = {}
+        self.assertEqual(retirement_names(indexed), [])
+        self.assertEqual(set(retirement_names(indexed, "testing")), self.testing)
+        self.assertEqual(retirement_names({"mesa": {}}, "testing"), [])
+        indexed["mesa"]["%DEPENDS%"] = "linux-erhai-testing>=1:7.3.7-3"
+        with self.assertRaises(ValueError):
+            retirement_names(indexed, "testing")
+        indexed["mesa"].clear()
+        indexed["linux-erhai-testing"]["%FILENAME%"] = "other-build"
+        with self.assertRaises(ValueError):
+            retirement_names(indexed, "testing")
+        del indexed["linux-erhai-testing"]
+        with self.assertRaises(ValueError):
+            retirement_names(indexed, "testing")
 
     def test_bad_pair(self):
         with self.assertRaises(ValueError):

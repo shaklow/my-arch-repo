@@ -1,4 +1,4 @@
-"""One-way retirement of exact legacy builds from the main aarch64 index."""
+"""One-way retirement of exact legacy builds from the signed aarch64 indexes."""
 from pathlib import Path
 import re
 import sys
@@ -18,13 +18,36 @@ RETIRED = {
 }
 
 
-def retirement_names(packages):
+TESTING = {
+    name: f"{name}-1_epoch_7.3.7-3-aarch64.pkg.tar.xz"
+    for name in ("linux-erhai-testing", "linux-erhai-testing-headers")
+}
+
+
+def retirement_names(packages, channel="main"):
+    if channel == "testing":
+        found = TESTING.keys() & packages.keys()
+        if not found:
+            return []
+        if found != TESTING.keys() or any(
+            packages[n].get("%FILENAME%") != TESTING[n] for n in found
+        ):
+            raise ValueError("Unexpected testing kernel pair")
+        if not packages.keys() - found:
+            raise ValueError("Refusing to empty testing repository")
+        return check_dependencies(packages, found)
+    if channel != "main":
+        raise ValueError("Unknown channel")
     names = {name for name, filename in RETIRED.items()
              if packages.get(name, {}).get("%FILENAME%") == filename}
     if not names:
         return []
     if not {"linux-erhai", "linux-erhai-headers", "erhai-boot"} <= packages.keys():
         raise ValueError("Missing replacement kernel, headers or boot manager")
+    return check_dependencies(packages, names)
+
+
+def check_dependencies(packages, names):
     for name, fields in packages.items():
         if name in names:
             continue
@@ -35,8 +58,8 @@ def retirement_names(packages):
 
 
 if __name__ == "__main__":
-    db, files = (indexed_packages(Path(p)) for p in sys.argv[1:])
+    db, files = (indexed_packages(Path(p)) for p in sys.argv[1:3])
     if not db or db != files:
         raise SystemExit("Require matching nonempty .db and .files indexes")
-    for name in retirement_names(db):
+    for name in retirement_names(db, sys.argv[3] if len(sys.argv) > 3 else "main"):
         print(name)

@@ -71,31 +71,32 @@ erhai-gst-va gst-play-1.0 sample.mp4
 
 [ARM64 安装与卸载检查](https://github.com/shaklow/arch-erhai/actions/runs/49225301827)已通过。具体播放、浏览器和硬编码效果仍需[实机验证](https://github.com/shaklow/arch-erhai/blob/arch-erhai-unixnu/docs/video.md)。
 
-### Erhai 可选测试内核
+### Erhai 主力内核和 LTS 备用内核
 
-仅在需要备用测试内核时启用 `[myarchrepo-erhai-testing]`。这个源也包含实验性 Mesa。只使用测试内核时，将下面的条目放在现有源之后，保持原有图形驱动的优先级。已配置此源的用户不要重复添加。沿用主源公钥，保持签名验证。
-
-```ini
-[myarchrepo-erhai-testing]
-SigLevel = Required TrustedOnly
-Server = https://repo.erenche.one/testing/$arch
-Server = https://github.com/shaklow/my-arch-repo/releases/download/packages-erhai-testing-$arch
-```
+两个系列都由 `[myarchrepo]` 提供，无需启用测试源。原 `linux-erhai` 从 `1:7.3.7-7` 起随常规更新切换到 Ubuntu 快充。希望继续使用 Denial 充电时，请安装 LTS 并将默认项设为 `linux-erhai-lts`。先检查[设备电量计](https://github.com/shaklow/arch-erhai/blob/arch-erhai-unixnu/docs/erhai-variants.md)并保留外部恢复备份。
 
 ```bash
-sudo pacman -Syu --needed linux-erhai-testing
+sudo pacman -Syu --needed linux-erhai linux-erhai-lts
 sudo erhai-boot list
+sudo erhai-boot set-default linux-erhai
 sudo erhai-boot verify
 ```
 
-编译外部模块时一并安装 `linux-erhai-testing-headers`。测试内核使用实验充电驱动，尚未实机验证。安装后保留测试源以便更新。
+只用主力版可省略 `linux-erhai-lts`。编译外部模块时按需安装 `linux-erhai-headers` 和 `linux-erhai-lts-headers`。日后用 `sudo pacman -Syu` 更新。
+
+旧 `linux-erhai-testing` 不会自动改名。以上检查通过后重启，核对 `uname -r` 与 `sudo erhai-boot status`，确认正在运行新系列且默认项已切换，再卸载旧包。如果装了测试版头文件，请在同一条命令里加上 `linux-erhai-testing-headers`。仅为旧内核启用的测试源可停用，使用测试版 Mesa 的用户保留该源。
+
+```bash
+sudo pacman -R linux-erhai-testing
+sudo erhai-boot verify
+```
 
 [切换默认内核和迁移旧版](https://github.com/shaklow/arch-erhai/blob/arch-erhai-unixnu/docs/kernel-series.md)
 
 ### Erhai Mesa 测试源
 
 仅在 OPD2413 上测试专用 Mesa 时，把以下条目放在 `[extra]` 之前，沿用上面导入的签名公钥。
-如果已经为测试内核启用了此源，只调整源顺序。四个 Mesa 包要在同一次事务内更新。
+如果已经启用此源，只调整源顺序。四个 Mesa 包要在同一次事务内更新。
 
 ```ini
 [myarchrepo-erhai-testing]
@@ -108,7 +109,7 @@ Server = https://github.com/shaklow/my-arch-repo/releases/download/packages-erha
 sudo pacman -Syu myarchrepo-erhai-testing/{mesa,vulkan-freedreno,vulkan-swrast,vulkan-mesa-implicit-layers}
 ```
 
-回到标准驱动时，若保留测试内核，将测试源移到其他源之后，否则删除测试源条目，再运行
+回到标准驱动时，删除测试源条目，再运行
 `sudo pacman -Syu extra/{mesa,vulkan-freedreno,vulkan-swrast,vulkan-mesa-implicit-layers}`。
 在使用测试源期间，该源中的 Mesa 套件优先于 `[extra]`。候选版通过 ARM64 离线测试，
 设备渲染和性能仍待实机验证。[Mesa 候选版记录](https://github.com/shaklow/arch-erhai/blob/archive-uki-refind/docs/mesa-audit.md#a8xx-exact-width-ssbo-candidate)

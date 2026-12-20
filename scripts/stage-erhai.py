@@ -244,8 +244,6 @@ def main():
     assets = set(args.release_assets.read_text().splitlines())
     indexed = indexed_packages(args.database)
     automatic_inputs = release_inputs({artifact["group"] for artifact in artifacts} | {"kernel"})
-    if args.channel == "testing" and "kernel" in automatic_inputs:
-        stage_packages("kernel", automatic_inputs["kernel"], indexed, assets, args.database.parent, "testing")
     for pinned in artifacts:
         group = pinned["group"]
         artifact = automatic_inputs.get(group)
