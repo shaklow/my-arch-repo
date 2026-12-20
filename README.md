@@ -148,6 +148,8 @@ sudo erhai-boot verify
 
 ### Erhai Mesa 测试源
 
+测试版 `1:26.3.2-2.3` 基于 Arch Linux ARM，包含 Ubuntu Erhai 的 Adreno 修复、A8xx 循环只读数据复用和显式同步修复。已使用官方 Mesa 的系统可保留 `phonewave-image-erhai`。先记录 `pacman -Q mesa vulkan-freedreno`，确认能切到 TTY 或通过 SSH 恢复，再测试。
+
 仅在 OPD2413 上测试专用 Mesa 时，把以下条目放在 `[extra]` 之前，沿用上面导入的签名公钥。
 如果已经启用此源，只调整源顺序。四个 Mesa 包要在同一次事务内更新。
 
@@ -165,7 +167,7 @@ sudo pacman -Syu myarchrepo-erhai-testing/{mesa,vulkan-freedreno,vulkan-swrast,v
 回到标准驱动时，删除测试源条目，再运行
 `sudo pacman -Syu extra/{mesa,vulkan-freedreno,vulkan-swrast,vulkan-mesa-implicit-layers}`。
 在使用测试源期间，该源中的 Mesa 套件优先于 `[extra]`。候选版通过 ARM64 离线测试，
-设备渲染和性能仍待实机验证。[Mesa 候选版记录](https://github.com/shaklow/arch-erhai/blob/archive-uki-refind/docs/mesa-audit.md#a8xx-exact-width-ssbo-candidate)
+设备渲染和性能仍待实机验证。[Mesa 候选版记录](https://github.com/shaklow/arch-erhai/blob/arch-erhai-unixnu/docs/mesa-audit.md#mesa-2632)
 
 ## 新增或更新二进制软件包
 

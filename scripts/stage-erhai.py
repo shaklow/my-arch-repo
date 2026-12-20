@@ -46,8 +46,6 @@ def release_inputs(groups):
             if not match or release["draft"] or not release["prerelease"]:
                 continue
             unixnu, group, run, attempt = match.groups()
-            if unixnu and group == "mesa":
-                continue
             order = (bool(unixnu), int(run), int(attempt))
             if group in groups and (group not in releases or order > releases[group][0]):
                 releases[group] = (order, release)
@@ -64,6 +62,8 @@ def release_inputs(groups):
         build_run = manifest.get("build_run", run_id)
         if type(build_run) is not int or build_run < 1:
             raise ValueError(f"Invalid build run ID for {tag}")
+        if unixnu and group == "mesa" and build_run != run_id:
+            raise ValueError(f"Mismatched Mesa run ID for {tag}")
         run = github_json(f"actions/runs/{build_run}")
         if (not re.fullmatch(r"[0-9a-f]{40}", revision)
             or run["head_sha"] != revision
@@ -175,6 +175,8 @@ def sha256(path):
 
 def channel_packages(group, artifact, channel):
     packages = package_set(group, artifact)
+    if group == "mesa" and channel != "testing":
+        raise ValueError("Erhai Mesa is restricted to the testing repository")
     if group != "kernel":
         return packages
     testing = {"linux-erhai-testing", "linux-erhai-testing-headers"}

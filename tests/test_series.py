@@ -19,6 +19,17 @@ class SeriesTests(unittest.TestCase):
     def archive(self, names):
         return dict(unixnu=True, packages=[name + "-1_epoch_7.3.7-4-aarch64.pkg.tar.xz" for name in names])
 
+    def test_mesa_is_testing_only(self):
+        names = {"mesa", "vulkan-freedreno", "vulkan-swrast", "vulkan-mesa-implicit-layers"}
+        artifact = dict(unixnu=True, container="erhai-mesa-a8xx-typed-ssbo-test-packages.tar",
+                        packages=[name + "-1:26.3.2-2.3-aarch64.pkg.tar.xz" for name in names])
+        self.assertEqual(set(stage("mesa", artifact, "testing")), names)
+        with self.assertRaises(ValueError):
+            stage("mesa", artifact, "main")
+        artifact["packages"][0] = artifact["packages"][0].replace("26.3.2", "26.3.1")
+        with self.assertRaises(ValueError):
+            stage("mesa", artifact, "testing")
+
     def test_route(self):
         for names in (self.main, self.main | self.testing):
             artifact = self.archive(names)
