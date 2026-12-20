@@ -1,0 +1,37 @@
+pkgname=gslapper
+pkgver=1.6.0
+pkgrel=1
+pkgdesc='Wayland video and image wallpapers using GStreamer'
+arch=(aarch64)
+url='https://github.com/Nomadcxx/gSlapper'
+license=('GPL-3.0-only')
+depends=(glibc glib2 libglvnd wayland systemd-libs gstreamer gst-plugins-base-libs
+         gst-plugins-base gst-plugins-good gst-plugins-bad)
+makedepends=(meson ninja wayland-protocols)
+optdepends=('gst-libav: FFmpeg software decoding and animated GIFs'
+            'gst-plugins-ugly: additional codecs'
+            'gst-plugin-va: optional VA-API decoder elements')
+source=("gslapper-$pkgver.tar.gz::https://codeload.github.com/Nomadcxx/gSlapper/tar.gz/refs/tags/v$pkgver")
+sha256sums=('dec2321847c857f98c305423e6fb876d34eb5684ecafc1891c1d7da739c17c38')
+
+build() {
+    arch-meson "gSlapper-$pkgver" build -Dbuildtype=release
+    meson compile -C build
+}
+
+check() {
+    meson test -C build --print-errorlogs
+    for bin in build/gslapper build/gslapper-holder; do
+        LC_ALL=C readelf -h "$bin" | grep 'Machine:.*AArch64'
+        ldd -r "$bin" > linked.txt
+        if grep -E 'not found|undefined symbol' linked.txt; then return 1; fi
+    done
+}
+
+package() {
+    DESTDIR="$pkgdir" meson install -C build
+    cd "gSlapper-$pkgver"
+    install -Dm644 -t "$pkgdir/usr/lib/systemd/user" gslapper.service gslapper@.service
+    install -Dm644 -t "$pkgdir/usr/share/doc/gslapper" README.md
+    install -Dm644 -t "$pkgdir/usr/share/licenses/gslapper" LICENSE
+}

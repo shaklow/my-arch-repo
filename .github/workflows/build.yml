@@ -5,6 +5,7 @@ on:
     branches: [ main ]
     paths:
       - 'pkgs/**'
+      - 'packaging/gslapper/**'
       - 'packaging/phonewave-image-erhai/**'
       - 'packaging/linux-wallpaperengine-gui/**'
       - '.github/workflows/build.yml'
@@ -257,6 +258,13 @@ jobs:
         if: matrix.channel == 'main' && !inputs.erhai_only && !needs.release_targets.outputs.arches
         run: |
           sudo -Hu builder python scripts/stage-fluentserial.py --arch '${{ matrix.arch }}' \
+            "repo_dist/$REPO_NAME.db.tar.gz" /tmp/existing_assets.txt
+
+      - name: Build stable gSlapper from source on ARM64
+        if: matrix.arch == 'aarch64' && matrix.channel == 'main' && !inputs.github_releases_only && !inputs.erhai_only && !inputs.fluentserial_only
+        run: |
+          python -m unittest discover -s tests -p test_gslapper.py
+          sudo -Hu builder env PACKAGER="$PACKAGER" python scripts/stage-gslapper.py \
             "repo_dist/$REPO_NAME.db.tar.gz" /tmp/existing_assets.txt
 
       - name: Track signed Phonewave image dependencies
