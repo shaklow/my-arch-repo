@@ -1,0 +1,50 @@
+pkgname=wayland-fps
+pkgver=1.0.0
+pkgrel=1
+pkgdesc='Measure Wayland presentation frame rate with automatic display detection'
+arch=('aarch64' 'x86_64')
+url='https://github.com/shaklow/my-arch-repo'
+license=('0BSD' 'MIT')
+options=('!debug')
+depends=('glibc' 'wayland')
+makedepends=('gcc' 'pkgconf' 'wayland' 'wayland-protocols')
+source=(
+  'wayland-fps.c'
+  'wlr-layer-shell-unstable-v1.xml'
+  'LICENSE'
+)
+sha256sums=(
+  '72bc882b25eeea3b0316d08016d18066fea34fe846431f6441300614aa1b6dac'
+  '996b8c66e1c2276c443336d4cb174634e8e5948823779042f244930525b79cc2'
+  'd1dc7ba21ac036422830410139f127e0f301fd210c11eefa6738baf01eff3010'
+)
+
+build() {
+  wayland-scanner client-header wlr-layer-shell-unstable-v1.xml \
+    wlr-layer-shell-unstable-v1-client-protocol.h
+  wayland-scanner private-code wlr-layer-shell-unstable-v1.xml \
+    wlr-layer-shell-unstable-v1-protocol.c
+  wayland-scanner client-header /usr/share/wayland-protocols/stable/xdg-shell/xdg-shell.xml \
+    xdg-shell-client-protocol.h
+  wayland-scanner private-code /usr/share/wayland-protocols/stable/xdg-shell/xdg-shell.xml \
+    xdg-shell-protocol.c
+  gcc -O2 -Wall -Wextra -o wayland-fps wayland-fps.c \
+    wlr-layer-shell-unstable-v1-protocol.c xdg-shell-protocol.c \
+    $(pkg-config --cflags --libs wayland-client) -lm
+}
+
+check() {
+  ./wayland-fps --help >/dev/null
+  if ./wayland-fps -i 0 >/dev/null 2>&1; then
+    echo 'wayland-fps accepted an invalid interval' >&2
+    return 1
+  fi
+}
+
+package() {
+  install -Dm755 wayland-fps "$pkgdir/usr/bin/wayland-fps"
+  install -Dm644 wayland-fps.c "$pkgdir/usr/share/wayland-fps/wayland-fps.c"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 wlr-layer-shell-unstable-v1.xml \
+    "$pkgdir/usr/share/licenses/$pkgname/wlr-layer-shell-unstable-v1.xml"
+}

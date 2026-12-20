@@ -7,6 +7,7 @@
 - `arm-compiler-for-embedded` (`6.24`): Arm Compiler for Embedded (`armclang`)，支持 `x86_64` 与 `aarch64`（Arch Linux / Arch Linux ARM）。
 - `fluent-serial-assistant`（`x86_64`、`aarch64`）：串口调试助手，支持波形、图像、多会话画布和 MCP。[Fluent Serial Assistant](https://github.com/shaklow/FluentSerialAssistant)
 - `linux-wallpaperengine-gui`（仅 `x86_64`）：来自 shaklow 分支的动态壁纸管理器，支持 Noctalia 壁纸取色。[Linux Wallpaper Engine GUI](https://github.com/shaklow/linux-wallpaperengine-gui)
+- `wayland-fps`（`x86_64`、`aarch64`）：Wayland/Umbriel 呈现帧率探针，支持自动定位 Wayland 显示与自定义采样间隔。
 - Arch Erhai UniXNU（仅 `aarch64`）收录 Arch Erhai 内核、配套头文件、`erhai-boot`、`erhai-boot-switch`、`erhai-session-switch` 和 OPD2413 设备包。 [UniXNU 安装指南](https://github.com/shaklow/arch-erhai/blob/arch-erhai-unixnu/docs/unixnu.md)
 
 ## Denial Mobile（aarch64）
@@ -29,6 +30,20 @@ sudo erhai-session -t toggle
 ```
 
 持久切换会启用目标会话服务并禁用另一个；`-t` 临时切换不修改 `denial.service` 和 `umbriel-session.service` 的开机启用状态。目标会话已经运行时，命令只返回说明，不停止或重启任何服务；持久模式仅补设开机默认。切换由独立的 systemd 一次性服务执行，避免停止当前会话时中断操作。两个会话服务互斥占用 tty1；使用前需已安装 `denial`、`umbriel` 和所需的 `noctalia` shell。
+
+### Wayland FPS 探针
+
+[wayland-fps](pkgs/wayland-fps/PKGBUILD) 提供 `wayland-fps`，通过 Wayland layer-shell 和 frame callback 统计 Umbriel 合成器每秒实际呈现的帧率，并自动定位当前 `XDG_RUNTIME_DIR` 和正在运行的 Wayland 显示：
+
+```sh
+sudo pacman -Syu --needed wayland-fps
+wayland-fps              # 默认每 1 秒输出一次
+wayland-fps -i 0.5       # 每 0.5 秒输出一次
+wayland-fps --interval 2 # 每 2 秒输出一次
+wayland-fps --help
+```
+
+输出包含当前显示名、分辨率/刷新率、每窗口 FPS、平均帧耗时和最大帧间隔；50ms 以上的采样间隔可手动指定，范围 0.05 到 3600 秒。探针仅测量合成器呈现节奏，不会改变桌面配置。
 
 ## 客户端配置
 

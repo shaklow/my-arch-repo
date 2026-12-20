@@ -1,0 +1,24 @@
+pkgbase = wayland-fps
+	pkgdesc = Measure Wayland presentation frame rate with automatic display detection
+	pkgver = 1.0.0
+	pkgrel = 1
+	url = https://github.com/shaklow/my-arch-repo
+	arch = aarch64
+	arch = x86_64
+	license = 0BSD
+	license = MIT
+	makedepends = gcc
+	makedepends = pkgconf
+	makedepends = wayland
+	makedepends = wayland-protocols
+	depends = glibc
+	depends = wayland
+	options = !debug
+	source = wayland-fps.c
+	source = wlr-layer-shell-unstable-v1.xml
+	source = LICENSE
+	sha256sums = 72bc882b25eeea3b0316d08016d18066fea34fe846431f6441300614aa1b6dac
+	sha256sums = 996b8c66e1c2276c443336d4cb174634e8e5948823779042f244930525b79cc2
+	sha256sums = d1dc7ba21ac036422830410139f127e0f301fd210c11eefa6738baf01eff3010
+
+pkgname = wayland-fps
