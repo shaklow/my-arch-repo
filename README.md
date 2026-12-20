@@ -215,3 +215,9 @@ GitHub 与 R2 的当前索引、清单之外的回退包、未退役的每个包
 观察间隔超过 36 小时会重置对应渠道的计时。
 R2 状态对象只存摘要与观察记录；不会用过期规则按上传时间批量删桶文件。
 每次最多处理 12 组，删除前复验索引和文件身份，删除后读回核对。
+
+### Phonewave 桌面元包（Erhai）
+
+`phonewave-image-erhai` 提供并冲突于 `phonewave-image`，保留 `phonewave-system`。每六小时复用发布流程，验证 Denial 签名的空元包，沿用其中的依赖。Mesa、Freedreno 和隐式层使用 Arch 包名，省略 Mali Panfrost。遇到未知图形依赖或元包开始携带文件时停止发布。仅在 aarch64 正式源发布，不强制替换其他设备的元包。
+
+已切换官方图形包的平板可执行 `sudo pacman -Syu myarchrepo/phonewave-image-erhai mesa vulkan-freedreno vulkan-mesa-implicit-layers`，同意移除冲突的旧元包，随后执行 `pacman -Dk`。已装的官方 Panfrost 可以保留。后续正常运行 `sudo pacman -Syu`。

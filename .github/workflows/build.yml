@@ -5,6 +5,7 @@ on:
     branches: [ main ]
     paths:
       - 'pkgs/**'
+      - 'packaging/phonewave-image-erhai/**'
       - 'packaging/linux-wallpaperengine-gui/**'
       - '.github/workflows/build.yml'
       - 'scripts/*.py'
@@ -74,7 +75,7 @@ jobs:
           fi
           arches=$(jq -ce --arg event "$GITHUB_EVENT_NAME" '
             map(.arch) |
-            if $event == "schedule" then . + ["x86_64"] else . end | unique |
+            if $event == "schedule" then . + ["x86_64", "aarch64"] else . end | unique |
             if all(. == "aarch64" or . == "x86_64") then . else error("unsupported architecture") end
           ' pkgs/github-releases.json)
           echo "arches=$arches" >> "$GITHUB_OUTPUT"
@@ -257,6 +258,12 @@ jobs:
         run: |
           sudo -Hu builder python scripts/stage-fluentserial.py --arch '${{ matrix.arch }}' \
             "repo_dist/$REPO_NAME.db.tar.gz" /tmp/existing_assets.txt
+
+      - name: Track signed Phonewave image dependencies
+        if: matrix.arch == 'aarch64' && matrix.channel == 'main' && !inputs.github_releases_only && !inputs.erhai_only && !inputs.fluentserial_only
+        run: |
+          python -m unittest discover -s tests -p test_phonewave.py
+          sudo -Hu builder python scripts/stage-phonewave.py "repo_dist/$REPO_NAME.db.tar.gz" /tmp/existing_assets.txt
 
       - name: Stage packages from configured GitHub Releases
         if: matrix.channel == 'main' && !inputs.wallpaperengine_gui_only && (needs.release_targets.outputs.arches != '' || (!inputs.fluentserial_only && !inputs.erhai_only))

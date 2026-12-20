@@ -1,0 +1,15 @@
+# Inputs generated from the verified Phonewave package by scripts/stage-phonewave.py.
+pkgname=phonewave-image-erhai
+read -r pkgver upstream_rel < version
+pkgrel=$upstream_rel.1
+pkgdesc='Phonewave image dependencies for Erhai with Arch Linux ARM Mesa'
+url='https://github.com/denialwm/phonewave/tree/main/image/recipes/phonewave-image'
+arch=(aarch64)
+license=(MIT)
+provides=("phonewave-image=$pkgver-$upstream_rel")
+conflicts=(phonewave-image)
+mapfile -t depends < dependencies
+
+package() {
+    :
+}
