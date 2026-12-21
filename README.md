@@ -152,7 +152,7 @@ sudo erhai-boot verify
 
 只用主力版可省略 `linux-erhai-lts`。编译外部模块时按需安装 `linux-erhai-headers` 和 `linux-erhai-lts-headers`。日后用 `sudo pacman -Syu` 更新。
 
-旧 `linux-erhai-testing 1:7.3.7-3` 不会自动改名。以上检查通过后重启，核对 `uname -r` 与 `sudo erhai-boot status`，确认正在运行新系列且默认项已切换，再卸载旧包。如果装了测试版头文件，请在同一条命令里加上 `linux-erhai-testing-headers`。仅为旧内核启用的测试源可停用，使用测试版 Mesa 的用户保留该源。
+旧 `linux-erhai-testing 1:7.3.7-3` 不会自动改名。以上检查通过后重启，核对 `uname -r` 与 `sudo erhai-boot status`，确认正在运行新系列且默认项已切换，再卸载旧包。如果装了测试版头文件，请在同一条命令里加上 `linux-erhai-testing-headers`。不再使用测试内核时可停用测试源。
 
 ```bash
 sudo pacman -R linux-erhai-testing
@@ -163,7 +163,7 @@ sudo erhai-boot verify
 
 ### Erhai GPU 测试内核
 
-测试源中的 `linux-erhai-testing 1:7.3.7-8` 和对应头文件是独立的 GPU 实验版。仅供已验证正式版 Ubuntu 快充方案的 C.34 QBG 设备。保留正式内核和默认启动项，按[测试说明](https://github.com/shaklow/arch-erhai/blob/arch-erhai-unixnu/docs/gpu-trial.md)操作。仅测内核时可将下方测试源放在官方源之后，避免顺带切换 Mesa。
+测试源中的 `linux-erhai-testing 1:7.3.7-8` 和对应头文件是独立的 GPU 实验版。仅供已验证正式版 Ubuntu 快充方案的 C.34 QBG 设备。保留正式内核和默认启动项，按[测试说明](https://github.com/shaklow/arch-erhai/blob/arch-erhai-unixnu/docs/gpu-trial.md)操作。请将测试源放在正式源之后。
 
 ### Erhai Mesa 正式版
 

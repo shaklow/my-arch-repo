@@ -8,7 +8,7 @@ sys.path.insert(0, str(scripts))
 stage = runpy.run_path(str(scripts / "stage-erhai.py"))["channel_packages"]
 
 
-from retired_erhai import TESTING, retirement_names
+from retired_erhai import PROMOTED_MESA, TESTING, retirement_names
 
 
 class SeriesTests(unittest.TestCase):
@@ -77,6 +77,11 @@ class SeriesTests(unittest.TestCase):
         indexed = {n: {"%VERSION%": "1:7.3.7-8", "%FILENAME%": n + "-1_epoch_7.3.7-8-aarch64.pkg.tar.xz"}
                    for n in self.testing}
         self.assertEqual(retirement_names(indexed, "testing"), [])
+        legacy = {n: {"%FILENAME%": n + "-1_26.3.2-2.3-aarch64.pkg.tar.xz"} for n in PROMOTED_MESA}
+        self.assertEqual(retirement_names(legacy, "testing"), [])
+        self.assertEqual(set(retirement_names(indexed | legacy, "testing")), PROMOTED_MESA)
+        legacy.pop("mesa")
+        self.assertEqual(retirement_names(indexed | legacy, "testing"), [])
         indexed["linux-erhai-testing"]["%VERSION%"] = "1:7.3.7-3"
         with self.assertRaises(ValueError):
             retirement_names(indexed, "testing")

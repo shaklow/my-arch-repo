@@ -24,6 +24,11 @@ TESTING = {
 }
 
 
+PROMOTED_MESA = {
+    "mesa", "vulkan-freedreno", "vulkan-mesa-implicit-layers", "vulkan-swrast",
+}
+
+
 def retirement_names(packages, channel="main"):
     if channel == "testing":
         found = TESTING.keys() & packages.keys()
@@ -37,6 +42,10 @@ def retirement_names(packages, channel="main"):
                     escaped = version.replace(":", "_epoch_")
                     if all(packages[n].get("%FILENAME%") == f"{n}-{escaped}-aarch64.pkg.tar.xz"
                            for n in found):
+                        # Keep testing nonempty until its new kernel is indexed.
+                        if all(packages.get(k, {}).get("%FILENAME%") ==
+                               f"{k}-1_26.3.2-2.3-aarch64.pkg.tar.xz" for k in PROMOTED_MESA):
+                            return check_dependencies(packages, PROMOTED_MESA)
                         return []
         if found != TESTING.keys() or any(
             packages[n].get("%FILENAME%") != TESTING[n] for n in found
