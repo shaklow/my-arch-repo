@@ -1,0 +1,22 @@
+pkgbase = erhai-denial-lid
+	pkgdesc = Erhai lid input guard for Denial sessions
+	pkgver = 0.1.0
+	pkgrel = 1
+	url = https://github.com/shaklow/my-arch-repo
+	arch = aarch64
+	license = 0BSD
+	depends = python
+	depends = systemd
+	optdepends = denial: Denial Wayland session
+	options = !debug
+	options = !strip
+	source = erhai-denial-lid
+	source = erhai-denial-lid.service
+	source = 99-erhai-pogo-keyboard.quirks
+	source = LICENSE
+	sha256sums = 2e8fed838b888a06603f5cd9f66bbc3a3a753111c89903349c116996fd8d3242
+	sha256sums = 4edb9d05eda4b0eea3888f62cfbafd7ed948dddbee26d247b71734afbc1bc139
+	sha256sums = a10559544dccd0e4c54984350c773730362fc5c6515b0a57b0060732dc892c9f
+	sha256sums = d1dc7ba21ac036422830410139f127e0f301fd210c11eefa6738baf01eff3010
+
+pkgname = erhai-denial-lid

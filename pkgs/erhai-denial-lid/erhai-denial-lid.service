@@ -1,0 +1,15 @@
+[Unit]
+Description=Erhai lid input guard for Denial
+Documentation=https://github.com/shaklow/my-arch-repo
+After=denial-session.target
+PartOf=denial-session.target
+
+[Service]
+Type=simple
+ExecCondition=/usr/bin/erhai-denial-lid check-session
+ExecStart=/usr/bin/erhai-denial-lid run
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=denial-session.target

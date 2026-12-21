@@ -1,0 +1,415 @@
+#!/usr/bin/python3
+"""Erhai lid input guard for Denial sessions.
+
+The tablet's keyboard cover presses the touchscreen and Pogo keyboard while
+the lid is closed. Denial treats those contacts as user activity, so its idle
+display timeout never fires, and libinput treats Pogo key presses as a
+lid-open request for internal keyboards. While the lid switch reports closed
+this guard grabs the built-in touchscreen, pen, gesture, Pogo keyboard and
+touchpad so phantom input cannot reach Denial or libinput; opening the lid
+releases them. It leaves the lid switch, power key and external input devices
+alone and refuses to run outside a Denial session.
+"""
+import argparse
+import errno
+import fcntl
+import glob
+import os
+from pathlib import Path
+import select
+import signal
+import struct
+import sys
+import time
+
+EVIOCGRAB = 0x40044590          # _IOW('E', 0x90, int)
+EVIOCGSW = 0x8008451b           # EVIOCGSW(sizeof(unsigned long)) on 64-bit
+EV_SW = 5
+SW_LID = 0
+SYN_DROPPED = 3
+INPUT_EVENT = struct.Struct('<qqHHi')  # input_event: timeval + type + code + value
+EVENT_SIZE = INPUT_EVENT.size
+
+
+def log(message):
+    print(f"erhai-denial-lid: {message}", file=sys.stderr, flush=True)
+
+
+def desktop_is_denial():
+    current = os.environ.get("XDG_CURRENT_DESKTOP")
+    if current:
+        return any(part.strip().lower() == "denial" for part in current.split(":"))
+    return os.environ.get("XDG_SESSION_DESKTOP", "").strip().lower() == "denial"
+
+
+def denial_socket_path():
+    candidates = []
+    if os.environ.get("DENIAL_SOCKET"):
+        candidates.append(Path(os.environ["DENIAL_SOCKET"]))
+    runtime = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
+    candidates.append(Path(runtime) / "denial/control.sock")
+    for candidate in candidates:
+        try:
+            if candidate.is_socket():
+                return candidate
+        except OSError:
+            continue
+    return None
+
+
+def session_state():
+    if not desktop_is_denial():
+        return False, "XDG_CURRENT_DESKTOP/XDG_SESSION_DESKTOP is not Denial"
+    # The guard only needs the lid switch and input devices. Do not require the
+    # Denial control socket here: ExecCondition runs as denial-session.target
+    # starts, and the target's WantedBy relationship already scopes the unit.
+    return True, "Denial session active"
+
+
+def read_lid_state(fd):
+    buffer = bytearray(8)
+    try:
+        fcntl.ioctl(fd, EVIOCGSW, buffer, True)
+    except OSError:
+        return None
+    bits = int.from_bytes(buffer, sys.byteorder)
+    return bool(bits & (1 << SW_LID))
+
+
+def has_switch_capability(sw_file):
+    try:
+        text = sw_file.read_text().strip()
+    except OSError:
+        return False
+    for word in text.split():
+        try:
+            if int(word, 16):
+                return True
+        except ValueError:
+            continue
+    return False
+
+
+def find_lid_device():
+    for node in sorted(glob.glob("/dev/input/event*")):
+        name = os.path.basename(node)
+        sw_file = Path("/sys/class/input") / name / "device/capabilities/sw"
+        try:
+            if not sw_file.exists():
+                continue
+            words = sw_file.read_text().split()
+            if any(int(word, 16) & 1 for word in words):
+                return node
+        except (OSError, ValueError):
+            continue
+    return None
+
+
+def device_name(node):
+    name_file = Path("/sys/class/input") / os.path.basename(node) / "device/name"
+    try:
+        return name_file.read_text().strip()
+    except OSError:
+        return os.path.basename(node)
+
+
+def is_builtin_input(node):
+    """Whether an input device belongs to the tablet or its Pogo keyboard cover."""
+    directory = Path("/sys/class/input") / os.path.basename(node) / "device"
+    try:
+        phys = (directory / "phys").read_text().strip()
+    except OSError:
+        phys = ""
+    if phys.startswith(("pogo/", "input/")):
+        return True
+    real = os.path.realpath(directory)
+    return "/spi_master/" in real or "/pogo/" in real
+
+
+def scan_grabbable_inputs():
+    """Interactive input devices except lid switches, power keys and jacks."""
+    result = []
+    for node in sorted(glob.glob("/dev/input/event*")):
+        name = os.path.basename(node)
+        directory = Path("/sys/class/input") / name / "device"
+        device = device_name(node)
+        folded = device.lower()
+        if any(word in folded for word in ("pwrkey", "resin", "power button", "jack")):
+            continue
+        if has_switch_capability(directory / "capabilities/sw"):
+            continue
+        try:
+            ev_words = (directory / "capabilities/ev").read_text().split()
+            if not any(int(word, 16) & 0b1110 for word in ev_words):
+                continue
+        except (OSError, ValueError):
+            continue
+        result.append((node, device))
+    return result
+
+
+class InputGuard:
+    def __init__(self):
+        self.fds = {}
+
+    def _release(self, node, fd):
+        try:
+            fcntl.ioctl(fd, EVIOCGRAB, 0)
+        except OSError:
+            pass
+        try:
+            os.close(fd)
+        except OSError:
+            pass
+        log(f"released {device_name(node)} ({node})")
+
+    def _grab(self, node, device):
+        try:
+            fd = os.open(node, os.O_RDWR | os.O_NONBLOCK)
+            try:
+                fcntl.ioctl(fd, EVIOCGRAB, 1)
+            except OSError:
+                os.close(fd)
+                raise
+            self.fds[node] = fd
+            log(f"grabbed {device} ({node})")
+        except OSError as error:
+            log(f"cannot grab {device} ({node}): {error.strerror or error}")
+
+    def sync_builtin(self):
+        """Grab built-in input devices and release removed or external ones."""
+        targets = {
+            node: device
+            for node, device in scan_grabbable_inputs()
+            if is_builtin_input(node)
+        }
+        for node, fd in list(self.fds.items()):
+            if node not in targets:
+                self._release(node, fd)
+                del self.fds[node]
+        for node, device in targets.items():
+            if node not in self.fds:
+                self._grab(node, device)
+
+    def release_all(self):
+        for node, fd in list(self.fds.items()):
+            self._release(node, fd)
+        self.fds.clear()
+
+
+def read_lid_events(fd):
+    try:
+        data = os.read(fd, EVENT_SIZE * 64)
+    except BlockingIOError:
+        return None
+    except OSError as error:
+        if error.errno in (errno.EAGAIN, errno.EINTR):
+            return None
+        raise
+    if not data:
+        raise OSError(errno.ENODEV, "lid device closed")
+    state = None
+    for offset in range(0, len(data) - len(data) % EVENT_SIZE, EVENT_SIZE):
+        _, _, event_type, code, value = INPUT_EVENT.unpack_from(data, offset)
+        if event_type == EV_SW and code == SW_LID:
+            state = bool(value)
+        elif event_type == 0 and code == SYN_DROPPED:
+            resynced = read_lid_state(fd)
+            if resynced is not None:
+                state = resynced
+    return state
+
+
+def cmd_check_session(_args):
+    ok, reason = session_state()
+    if not ok:
+        log(reason)
+        return 1
+    return 0
+
+
+def cmd_status(_args):
+    ok, reason = session_state()
+    print(f"session: {'denial' if ok else 'not-denial'} ({reason})")
+    lid_device = find_lid_device()
+    if lid_device is None:
+        print("lid: unavailable")
+    else:
+        try:
+            fd = os.open(lid_device, os.O_RDONLY | os.O_NONBLOCK)
+            try:
+                state = read_lid_state(fd)
+            finally:
+                os.close(fd)
+            label = "unknown" if state is None else ("closed" if state else "open")
+            print(f"lid: {label} ({device_name(lid_device)}, {lid_device})")
+        except OSError as error:
+            print(f"lid: error ({error.strerror or error})")
+    socket = denial_socket_path()
+    print(f"denial socket: {socket if socket is not None else 'not found'}")
+    devices = scan_grabbable_inputs()
+    builtin = [name for node, name in devices if is_builtin_input(node)]
+    external = [name for node, name in devices if not is_builtin_input(node)]
+    print("guarded built-in inputs: " + (", ".join(builtin) if builtin else "none"))
+    if external:
+        print("left-alone inputs: " + ", ".join(external))
+    return 0
+
+
+def cmd_run(args):
+    ok, reason = session_state()
+    if not ok:
+        log(f"refusing to run: {reason}")
+        return 1
+    stop = False
+
+    def request_stop(_signum, _frame):
+        nonlocal stop
+        stop = True
+
+    signal.signal(signal.SIGTERM, request_stop)
+    signal.signal(signal.SIGINT, request_stop)
+
+    delay = max(0.0, args.delay)
+    guard = InputGuard()
+    lid_fd = None
+    lid_closed = None
+    applied = False
+    pending_deadline = None
+    last_scan = 0.0
+    warned_no_lid = False
+
+    def apply_close():
+        nonlocal applied, pending_deadline
+        pending_deadline = None
+        if not lid_closed or applied:
+            return
+        if args.dry_run:
+            names = [
+                name
+                for node, name in scan_grabbable_inputs()
+                if is_builtin_input(node)
+            ]
+            log("dry-run: would grab built-in inputs: " + (", ".join(names) or "none"))
+            applied = True
+            return
+        guard.sync_builtin()
+        log(f"lid closed; guarding built-in inputs ({len(guard.fds)} grabbed)")
+        applied = True
+
+    def apply_open():
+        nonlocal applied, pending_deadline
+        pending_deadline = None
+        if not applied:
+            return
+        if args.dry_run:
+            log("dry-run: would release built-in inputs")
+        else:
+            guard.release_all()
+            log("lid opened; released built-in inputs")
+        applied = False
+
+    def transition(new_closed):
+        nonlocal lid_closed, pending_deadline
+        if new_closed == lid_closed:
+            return
+        lid_closed = new_closed
+        if new_closed:
+            log(f"lid closed; guard in {delay:.2f}s")
+            pending_deadline = time.monotonic() + delay
+        else:
+            apply_open()
+
+    log(f"starting (delay={delay:.2f}s, dry-run={'yes' if args.dry_run else 'no'})")
+    try:
+        while not stop:
+            now = time.monotonic()
+            if lid_fd is None:
+                path = find_lid_device()
+                if path is None:
+                    if not warned_no_lid:
+                        log("lid switch not found; waiting")
+                        warned_no_lid = True
+                else:
+                    try:
+                        lid_fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+                        warned_no_lid = False
+                        state = read_lid_state(lid_fd)
+                        if state is None:
+                            log(f"cannot read initial lid state from {path}")
+                        elif lid_closed is None:
+                            lid_closed = state
+                            log(f"lid device {path} ({device_name(path)}), initially {'closed' if state else 'open'}")
+                            if state:
+                                pending_deadline = now + delay
+                        elif state != lid_closed:
+                            transition(state)
+                    except OSError as error:
+                        log(f"cannot open {path}: {error.strerror or error}")
+                        lid_fd = None
+            if pending_deadline is not None and now >= pending_deadline:
+                apply_close()
+            if applied and lid_closed and not args.dry_run and now - last_scan >= 1.0:
+                guard.sync_builtin()
+                last_scan = now
+            timeout = 0.25
+            if pending_deadline is not None:
+                timeout = max(0.0, min(timeout, pending_deadline - time.monotonic()))
+            if lid_fd is not None:
+                try:
+                    readable, _, _ = select.select([lid_fd], [], [], timeout)
+                except (InterruptedError, OSError):
+                    readable = []
+                if readable:
+                    try:
+                        state = read_lid_events(lid_fd)
+                        if state is not None:
+                            transition(state)
+                    except OSError as error:
+                        log(f"lid device lost: {error.strerror or error}")
+                        try:
+                            os.close(lid_fd)
+                        except OSError:
+                            pass
+                        lid_fd = None
+            elif timeout > 0:
+                time.sleep(timeout)
+    finally:
+        guard.release_all()
+        if lid_fd is not None:
+            try:
+                os.close(lid_fd)
+            except OSError:
+                pass
+        log("stopped")
+    return 0
+
+
+def main():
+    parser = argparse.ArgumentParser(prog="erhai-denial-lid", description=__doc__)
+    parser.add_argument("--version", action="version", version="erhai-denial-lid 0.1.0")
+    subparsers = parser.add_subparsers(dest="command", required=True)
+
+    check = subparsers.add_parser("check-session", help="exit 0 only in an active Denial session")
+    check.set_defaults(func=cmd_check_session)
+
+    status = subparsers.add_parser("status", help="show lid, Denial socket and guarded input state")
+    status.set_defaults(func=cmd_status)
+
+    run = subparsers.add_parser("run", help="watch the lid and guard built-in inputs")
+    run.add_argument(
+        "--delay",
+        type=float,
+        default=0.0,
+        metavar="SECONDS",
+        help="delay after lid close before grabbing inputs (default 0)",
+    )
+    run.add_argument("--dry-run", action="store_true", help="log actions without grabbing inputs")
+    run.set_defaults(func=cmd_run)
+
+    args = parser.parse_args()
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

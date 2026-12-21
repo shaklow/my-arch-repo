@@ -10,6 +10,7 @@
 - [gSlapper](#gslapperarm64)（仅 `aarch64`）可选的 Wayland 视频与图片壁纸工具。
 - `wayland-fps`（`x86_64`、`aarch64`）：Wayland/Umbriel 呈现帧率探针，支持自动定位 Wayland 显示与自定义采样间隔。
 - `erhai-umbriel`（仅 `aarch64`）：Arch Erhai 的 Umbriel 盖板守护，合盖后关闭内置屏幕并屏蔽输入防止误唤醒，外接显示器时保持蛤壳模式，仅在 Umbriel 会话运行。
+- `erhai-denial-lid`（仅 `aarch64`）：Arch Erhai 的 Denial 盖板输入守卫，合盖时抓住内置输入阻止盖板触点持续刷新 Denial 的空闲计时，附带 libinput Pogo 键盘 quirk。
 - Arch Erhai UniXNU（仅 `aarch64`）收录 Arch Erhai 内核、配套头文件、`erhai-boot`、`erhai-boot-switch`、`erhai-session-switch` 和 OPD2413 设备包。 [UniXNU 安装指南](https://github.com/shaklow/arch-erhai/blob/arch-erhai-unixnu/docs/unixnu.md)
 
 ## gSlapper（ARM64）
@@ -82,6 +83,22 @@ erhai-umbriel status
 ```
 
 启用后请删除 `~/.config/umbriel/config.toml` 中此前临时使用的 `[events] lid_close/lid_open` 钩子，避免重复关屏。锁屏仍由 systemd-logind 的 `HandleLidSwitch=lock`（`phonewave-system` 提供）负责，`erhai-umbriel` 不修改锁屏策略。修改配方后推送到 `main` 即由统一工作流自动构建、签名并发布 aarch64 包。
+
+### Erhai Denial 盖板输入守卫
+
+[erhai-denial-lid](pkgs/erhai-denial-lid/PKGBUILD) 提供用户态 `erhai-denial-lid`，用于解决 Denial 合盖后屏幕整夜不灭的问题：键盘盖合上时会持续压住内置触摸屏和 Pogo 键盘，Denial 把这些触点当作持续用户活动，导致空闲 DPMS 超时永远不触发；同时 libinput 会把由 platform 总线标记为内置键盘的 Pogo 键盘与盖子开关配对，合盖时的按键事件会伪造一次开盖。
+
+安装后合盖会立即抓住内置触摸屏、手写笔、手势、Pogo 键盘和触控板，阻止盖板触点与按键继续送到 Denial/libinput；开盖时释放。盖子开关、电源键和外接输入设备不受影响，锁屏仍由 systemd-logind 负责；随后由 Denial 自己的空闲熄屏超时（当前配置 300 秒，可在设置中调短至最低 30 秒）关闭内置屏幕。附带 `/usr/share/libinput/99-erhai-pogo-keyboard.quirks`，将 `OnePlus Pad 3 Keyboard` 标记为外接键盘，避免 libinput 伪造开盖事件；代价是 Pogo 键盘与触控板的禁用触摸板打字（DWT）配对可能失效，需要重启 Denial 会话后生效。
+
+安装并启用（用户服务按 `WantedBy=denial-session.target` 仅在 Denial 会话启动，`ExecCondition=erhai-denial-lid check-session` 还会核对 `XDG_CURRENT_DESKTOP`，Umbriel 等其他会话会被跳过；用户需属于 `input` 组）：
+
+```sh
+sudo pacman -Syu --needed erhai-denial-lid
+systemctl --user enable --now erhai-denial-lid.service
+erhai-denial-lid status
+```
+
+修改配方后推送到 `main` 即由统一工作流自动构建、签名并发布 aarch64 包。
 
 ## 客户端配置
 

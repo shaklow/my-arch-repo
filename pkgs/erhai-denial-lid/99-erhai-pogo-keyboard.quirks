@@ -1,0 +1,11 @@
+# The OnePlus Pad Pogo keyboard is wired through a platform serial link, so
+# udev marks it as an internal keyboard. libinput then pairs it with the tablet
+# lid switch and turns any key event received while the cover is closed into a
+# synthetic lid-open event (evdev-fallback.c: fallback_lid_keyboard_event).
+# With the keyboard cover resting on the screen, that resets Denial's lid state
+# immediately after every lid close. Treating the Pogo keyboard as external
+# keeps libinput from pairing it with the lid switch.
+[Erhai OnePlus Pad Pogo Keyboard]
+MatchName=OnePlus Pad 3 Keyboard*
+MatchUdevType=keyboard
+AttrKeyboardIntegration=external

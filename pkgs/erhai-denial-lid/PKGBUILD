@@ -1,0 +1,30 @@
+pkgname=erhai-denial-lid
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='Erhai lid input guard for Denial sessions'
+arch=('aarch64')
+url='https://github.com/shaklow/my-arch-repo'
+license=('0BSD')
+options=('!debug' '!strip')
+depends=('python' 'systemd')
+optdepends=('denial: Denial Wayland session')
+source=('erhai-denial-lid' 'erhai-denial-lid.service' '99-erhai-pogo-keyboard.quirks' 'LICENSE')
+sha256sums=(
+  '2e8fed838b888a06603f5cd9f66bbc3a3a753111c89903349c116996fd8d3242'
+  '4edb9d05eda4b0eea3888f62cfbafd7ed948dddbee26d247b71734afbc1bc139'
+  'a10559544dccd0e4c54984350c773730362fc5c6515b0a57b0060732dc892c9f'
+  'd1dc7ba21ac036422830410139f127e0f301fd210c11eefa6738baf01eff3010'
+)
+
+check() {
+  python -m py_compile erhai-denial-lid
+  python erhai-denial-lid --help >/dev/null
+  python erhai-denial-lid status >/dev/null
+}
+
+package() {
+  install -Dm755 erhai-denial-lid "$pkgdir/usr/bin/erhai-denial-lid"
+  install -Dm644 erhai-denial-lid.service "$pkgdir/usr/lib/systemd/user/erhai-denial-lid.service"
+  install -Dm644 99-erhai-pogo-keyboard.quirks "$pkgdir/usr/share/libinput/99-erhai-pogo-keyboard.quirks"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}
