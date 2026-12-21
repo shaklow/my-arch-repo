@@ -1,0 +1,491 @@
+#!/usr/bin/python3
+"""Erhai lid, display power and input guard for Umbriel sessions.
+
+Watches the gpio-keys SW_LID switch. After the lid closes (and logind has
+locked the session), grabs the touchscreen, pen, keyboard cover and touchpad
+so input cannot wake the panel, then turns the built-in display off through
+Umbriel IPC. Opening the lid releases the grabs and powers the display back
+on. It refuses to run unless the current session is Umbriel.
+"""
+import argparse
+import errno
+import fcntl
+import glob
+import os
+from pathlib import Path
+import select
+import shutil
+import signal
+import struct
+import subprocess
+import sys
+import time
+
+EVIOCGRAB = 0x40044590          # _IOW('E', 0x90, int)
+EVIOCGSW = 0x8008451b           # EVIOCGSW(sizeof(unsigned long)) on 64-bit
+EV_SW = 5
+SW_LID = 0
+SYN_DROPPED = 3
+INPUT_EVENT = struct.Struct('<qqHHi')  # input_event: timeval + type + code + value
+EVENT_SIZE = INPUT_EVENT.size
+
+
+def log(message):
+    print(f"erhai-umbriel: {message}", file=sys.stderr, flush=True)
+
+
+def run_command(args, timeout=3):
+    try:
+        return subprocess.run(args, capture_output=True, text=True, timeout=timeout)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+
+
+def umbriel_socket_path():
+    candidates = []
+    if os.environ.get("UMBRIEL_SOCKET"):
+        candidates.append(Path(os.environ["UMBRIEL_SOCKET"]))
+    runtime = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
+    candidates.extend(Path(p) for p in sorted(glob.glob(f"{runtime}/umbriel-*.sock")))
+    for candidate in candidates:
+        try:
+            if candidate.is_socket():
+                return candidate
+        except OSError:
+            continue
+    return None
+
+
+def umbriel_env():
+    env = os.environ.copy()
+    runtime = env.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
+    env["XDG_RUNTIME_DIR"] = runtime
+    sock = umbriel_socket_path()
+    if sock is not None:
+        env.setdefault("UMBRIEL_SOCKET", str(sock))
+        if not env.get("WAYLAND_DISPLAY"):
+            stem = sock.name
+            if stem.startswith("umbriel-") and stem.endswith(".sock"):
+                env["WAYLAND_DISPLAY"] = stem[len("umbriel-"):-len(".sock")]
+    if not env.get("WAYLAND_DISPLAY"):
+        env["WAYLAND_DISPLAY"] = "wayland-0"
+    return env
+
+
+def desktop_is_umbriel():
+    current = os.environ.get("XDG_CURRENT_DESKTOP")
+    if current:
+        return any(part.strip().lower() == "umbriel" for part in current.split(":"))
+    return os.environ.get("XDG_SESSION_DESKTOP", "").strip().lower() == "umbriel"
+
+
+def umbriel_reachable():
+    exe = shutil.which("umbriel")
+    if exe is None:
+        return False
+    result = run_command([exe, "outputs"], timeout=3)
+    return result is not None and result.returncode == 0
+
+
+def session_state():
+    if not desktop_is_umbriel():
+        return False, "XDG_CURRENT_DESKTOP/XDG_SESSION_DESKTOP is not Umbriel"
+    if umbriel_socket_path() is None:
+        return False, "Umbriel compositor socket not found"
+    if not umbriel_reachable():
+        return False, "Umbriel IPC is not responding"
+    return True, "Umbriel session active"
+
+
+def parse_outputs(text):
+    outputs = []
+    current = None
+    for line in text.splitlines():
+        if not line:
+            continue
+        if not line[0].isspace():
+            name = line.split()[0]
+            current = {"name": name, "enabled": False, "power": ""}
+            outputs.append(current)
+        elif current is not None:
+            stripped = line.strip()
+            if stripped.lower().startswith("enabled:"):
+                current["enabled"] = stripped.split(":", 1)[1].strip().lower() == "yes"
+            elif stripped.lower().startswith("power:"):
+                current["power"] = stripped.split(":", 1)[1].strip().lower()
+    return outputs
+
+
+def list_outputs():
+    exe = shutil.which("umbriel")
+    if exe is None:
+        return []
+    result = run_command([exe, "outputs"], timeout=3)
+    if result is None or result.returncode != 0:
+        return []
+    return parse_outputs(result.stdout)
+
+
+def select_outputs(requested):
+    outputs = [output for output in list_outputs() if output["enabled"]]
+    names = [output["name"] for output in outputs]
+    if requested:
+        return [name for name in requested if name in names] or requested
+    for preferred in ("DSI-1",):
+        if preferred in names:
+            return [preferred]
+    internal = [name for name in names if name.startswith(("DSI-", "eDP-", "LVDS-"))]
+    return internal or names
+
+
+def set_dpms(action, outputs):
+    exe = shutil.which("umbriel")
+    if exe is None:
+        log("umbriel executable not found")
+        return False
+    ok = True
+    for output in outputs:
+        result = run_command([exe, "msg", action, output], timeout=5)
+        if result is None or result.returncode != 0:
+            if result is None:
+                detail = "timeout"
+            else:
+                detail = result.stderr.strip() or str(result.returncode)
+            log(f"{action} {output} failed: {detail}")
+            ok = False
+    return ok
+
+
+def read_lid_state(fd):
+    buffer = bytearray(8)
+    try:
+        fcntl.ioctl(fd, EVIOCGSW, buffer, True)
+    except OSError:
+        return None
+    bits = int.from_bytes(buffer, sys.byteorder)
+    return bool(bits & (1 << SW_LID))
+
+
+def has_switch_capability(sw_file):
+    try:
+        text = sw_file.read_text().strip()
+    except OSError:
+        return False
+    for word in text.split():
+        try:
+            if int(word, 16):
+                return True
+        except ValueError:
+            continue
+    return False
+
+
+def find_lid_device():
+    for node in sorted(glob.glob("/dev/input/event*")):
+        name = os.path.basename(node)
+        sw_file = Path("/sys/class/input") / name / "device/capabilities/sw"
+        try:
+            if not sw_file.exists():
+                continue
+            words = sw_file.read_text().split()
+            if any(int(word, 16) & 1 for word in words):
+                return node
+        except (OSError, ValueError):
+            continue
+    return None
+
+
+def device_name(node):
+    name_file = Path("/sys/class/input") / os.path.basename(node) / "device/name"
+    try:
+        return name_file.read_text().strip()
+    except OSError:
+        return os.path.basename(node)
+
+
+def scan_grabbable_inputs():
+    """Interactive input devices except lid switches, power keys and jacks."""
+    result = []
+    for node in sorted(glob.glob("/dev/input/event*")):
+        name = os.path.basename(node)
+        directory = Path("/sys/class/input") / name / "device"
+        device = device_name(node)
+        folded = device.lower()
+        if any(word in folded for word in ("pwrkey", "resin", "power button", "jack")):
+            continue
+        if has_switch_capability(directory / "capabilities/sw"):
+            continue
+        try:
+            ev_words = (directory / "capabilities/ev").read_text().split()
+            if not any(int(word, 16) & 0b1110 for word in ev_words):
+                continue
+        except (OSError, ValueError):
+            continue
+        result.append((node, device))
+    return result
+
+
+class InputGuard:
+    def __init__(self):
+        self.fds = {}
+
+    def grab_all(self):
+        for node, device in scan_grabbable_inputs():
+            if node in self.fds:
+                continue
+            try:
+                fd = os.open(node, os.O_RDWR | os.O_NONBLOCK)
+                try:
+                    fcntl.ioctl(fd, EVIOCGRAB, 1)
+                except OSError:
+                    os.close(fd)
+                    raise
+                self.fds[node] = fd
+                log(f"grabbed {device} ({node})")
+            except OSError as error:
+                log(f"cannot grab {device} ({node}): {error.strerror or error}")
+
+    def release_all(self):
+        for node, fd in list(self.fds.items()):
+            try:
+                fcntl.ioctl(fd, EVIOCGRAB, 0)
+            except OSError:
+                pass
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+            log(f"released {device_name(node)} ({node})")
+        self.fds.clear()
+
+
+def read_lid_events(fd):
+    try:
+        data = os.read(fd, EVENT_SIZE * 64)
+    except BlockingIOError:
+        return None
+    except OSError as error:
+        if error.errno in (errno.EAGAIN, errno.EINTR):
+            return None
+        raise
+    if not data:
+        raise OSError(errno.ENODEV, "lid device closed")
+    state = None
+    for offset in range(0, len(data) - len(data) % EVENT_SIZE, EVENT_SIZE):
+        _, _, event_type, code, value = INPUT_EVENT.unpack_from(data, offset)
+        if event_type == EV_SW and code == SW_LID:
+            state = bool(value)
+        elif event_type == 0 and code == SYN_DROPPED:
+            resynced = read_lid_state(fd)
+            if resynced is not None:
+                state = resynced
+    return state
+
+
+def cmd_check_session(_args):
+    ok, reason = session_state()
+    if not ok:
+        log(reason)
+        return 1
+    return 0
+
+
+def cmd_status(_args):
+    ok, reason = session_state()
+    print(f"session: {'umbriel' if ok else 'not-umbriel'} ({reason})")
+    lid_device = find_lid_device()
+    if lid_device is None:
+        print("lid: unavailable")
+    else:
+        try:
+            fd = os.open(lid_device, os.O_RDONLY | os.O_NONBLOCK)
+            try:
+                state = read_lid_state(fd)
+            finally:
+                os.close(fd)
+            label = "unknown" if state is None else ("closed" if state else "open")
+            print(f"lid: {label} ({device_name(lid_device)}, {lid_device})")
+        except OSError as error:
+            print(f"lid: error ({error.strerror or error})")
+    if ok:
+        outputs = list_outputs()
+        for output in outputs:
+            power = ""
+            dpms_file = Path(f"/sys/class/drm/card0-{output['name']}/dpms")
+            try:
+                power = f" dpms={dpms_file.read_text().strip()}"
+            except OSError:
+                pass
+            print(f"output: {output['name']} enabled={'yes' if output['enabled'] else 'no'}{power}")
+    devices = scan_grabbable_inputs()
+    print("guarded inputs: " + (", ".join(name for _, name in devices) if devices else "none"))
+    return 0
+
+
+def cmd_run(args):
+    ok, reason = session_state()
+    if not ok:
+        log(f"refusing to run: {reason}")
+        return 1
+    stop = False
+
+    def request_stop(_signum, _frame):
+        nonlocal stop
+        stop = True
+
+    signal.signal(signal.SIGTERM, request_stop)
+    signal.signal(signal.SIGINT, request_stop)
+
+    delay = max(0.0, args.delay)
+    guard = InputGuard()
+    lid_fd = None
+    lid_closed = None
+    applied = False
+    blanked = []
+    pending_deadline = None
+    last_scan = 0.0
+    warned_no_lid = False
+
+    def apply_close():
+        nonlocal applied, blanked, pending_deadline
+        pending_deadline = None
+        if not lid_closed or applied:
+            return
+        outputs = select_outputs(args.output)
+        if args.dry_run:
+            log(f"dry-run: would grab inputs and turn off {', '.join(outputs) or 'no outputs'}")
+            applied = True
+            blanked = outputs
+            return
+        if not args.no_grab:
+            guard.grab_all()
+        if outputs:
+            if set_dpms("dpms-off", outputs):
+                log(f"display off: {', '.join(outputs)}")
+            else:
+                log("display off failed")
+        else:
+            log("no enabled output to power off")
+        applied = True
+        blanked = outputs
+
+    def apply_open():
+        nonlocal applied, pending_deadline, blanked
+        pending_deadline = None
+        if not applied:
+            return
+        if args.dry_run:
+            log(f"dry-run: would release inputs and turn on {', '.join(blanked) or 'no outputs'}")
+        else:
+            guard.release_all()
+            if blanked:
+                if set_dpms("dpms-on", blanked):
+                    log(f"display on: {', '.join(blanked)}")
+                else:
+                    log("display on failed")
+        applied = False
+        blanked = []
+
+    def transition(new_closed):
+        nonlocal lid_closed, pending_deadline
+        if new_closed == lid_closed:
+            return
+        lid_closed = new_closed
+        if new_closed:
+            log(f"lid closed; display off in {delay:.2f}s")
+            pending_deadline = time.monotonic() + delay
+        else:
+            log("lid opened")
+            apply_open()
+
+    log(f"starting (delay={delay:.2f}s, grab={'no' if args.no_grab else 'yes'})")
+    try:
+        while not stop:
+            now = time.monotonic()
+            if lid_fd is None:
+                path = find_lid_device()
+                if path is None:
+                    if not warned_no_lid:
+                        log("lid switch not found; waiting")
+                        warned_no_lid = True
+                else:
+                    try:
+                        lid_fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+                        warned_no_lid = False
+                        state = read_lid_state(lid_fd)
+                        if state is None:
+                            log(f"cannot read initial lid state from {path}")
+                        elif lid_closed is None:
+                            lid_closed = state
+                            log(f"lid device {path} ({device_name(path)}), initially {'closed' if state else 'open'}")
+                            if state:
+                                pending_deadline = now + delay
+                        elif state != lid_closed:
+                            transition(state)
+                    except OSError as error:
+                        log(f"cannot open {path}: {error.strerror or error}")
+                        lid_fd = None
+            if pending_deadline is not None and now >= pending_deadline:
+                apply_close()
+            if applied and lid_closed and not args.no_grab and now - last_scan >= 1.0:
+                guard.grab_all()
+                last_scan = now
+            timeout = 0.25
+            if pending_deadline is not None:
+                timeout = max(0.0, min(timeout, pending_deadline - time.monotonic()))
+            if lid_fd is not None:
+                try:
+                    readable, _, _ = select.select([lid_fd], [], [], timeout)
+                except (InterruptedError, OSError):
+                    readable = []
+                if readable:
+                    try:
+                        state = read_lid_events(lid_fd)
+                        if state is not None:
+                            transition(state)
+                    except OSError as error:
+                        log(f"lid device lost: {error.strerror or error}")
+                        try:
+                            os.close(lid_fd)
+                        except OSError:
+                            pass
+                        lid_fd = None
+            elif timeout > 0:
+                time.sleep(timeout)
+    finally:
+        guard.release_all()
+        if lid_fd is not None:
+            try:
+                os.close(lid_fd)
+            except OSError:
+                pass
+        if applied and not args.dry_run and blanked and session_state()[0]:
+            set_dpms("dpms-on", blanked)
+        log("stopped")
+    return 0
+
+
+def main():
+    parser = argparse.ArgumentParser(prog="erhai-umbriel", description=__doc__)
+    parser.add_argument("--version", action="version", version="erhai-umbriel 0.1.0")
+    subparsers = parser.add_subparsers(dest="command", required=True)
+
+    check = subparsers.add_parser("check-session", help="exit 0 only in an active Umbriel session")
+    check.set_defaults(func=cmd_check_session)
+
+    status = subparsers.add_parser("status", help="show lid, output and guarded input state")
+    status.set_defaults(func=cmd_status)
+
+    run = subparsers.add_parser("run", help="watch the lid and guard the display")
+    run.add_argument("--output", action="append", metavar="NAME", help="output to power off (repeatable; default DSI-1 or all internal outputs)")
+    run.add_argument("--delay", type=float, default=0.4, metavar="SECONDS", help="delay after lid close before blanking (default 0.4)")
+    run.add_argument("--no-grab", action="store_true", help="do not grab input devices while the lid is closed")
+    run.add_argument("--dry-run", action="store_true", help="log actions without grabbing or changing DPMS")
+    run.set_defaults(func=cmd_run)
+
+    args = parser.parse_args()
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

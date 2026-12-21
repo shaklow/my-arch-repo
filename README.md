@@ -9,6 +9,7 @@
 - `linux-wallpaperengine-gui`（仅 `x86_64`）：来自 shaklow 分支的动态壁纸管理器，支持 Noctalia 壁纸取色。[Linux Wallpaper Engine GUI](https://github.com/shaklow/linux-wallpaperengine-gui)
 - [gSlapper](#gslapperarm64)（仅 `aarch64`）可选的 Wayland 视频与图片壁纸工具。
 - `wayland-fps`（`x86_64`、`aarch64`）：Wayland/Umbriel 呈现帧率探针，支持自动定位 Wayland 显示与自定义采样间隔。
+- `erhai-umbriel`（仅 `aarch64`）：Arch Erhai 的 Umbriel 盖板守护，合盖后关闭屏幕并屏蔽输入防止误唤醒，仅在 Umbriel 会话运行。
 - Arch Erhai UniXNU（仅 `aarch64`）收录 Arch Erhai 内核、配套头文件、`erhai-boot`、`erhai-boot-switch`、`erhai-session-switch` 和 OPD2413 设备包。 [UniXNU 安装指南](https://github.com/shaklow/arch-erhai/blob/arch-erhai-unixnu/docs/unixnu.md)
 
 ## gSlapper（ARM64）
@@ -65,6 +66,20 @@ wayland-fps --help
 ```
 
 输出包含当前显示名、分辨率/刷新率、每窗口 FPS、平均帧耗时和最大帧间隔；50ms 以上的采样间隔可手动指定，范围 0.05 到 3600 秒。探针仅测量合成器呈现节奏，不会改变桌面配置。
+
+### Erhai Umbriel 盖板守护
+
+[erhai-umbriel](pkgs/erhai-umbriel/PKGBUILD) 提供用户态 `erhai-umbriel`，用于 Arch Erhai 上配合 Umbriel 处理键盘盖和输入唤醒：合盖后在 logind 完成锁屏时通过 `umbriel msg dpms-off` 关闭内置屏幕，并抓住触摸屏、手写笔、键盘盖、触控板等输入设备，防止合盖期间被误触唤醒；开盖时释放输入并重新点亮屏幕，不会自动解锁。用户需属于 `input` 组（Erhai 默认用户已加入），`umbriel` 需处于运行状态。
+
+安装并启用（用户服务按 `WantedBy=umbriel.service` 仅在 Umbriel 会话启动，单元内 `ExecCondition=erhai-umbriel check-session` 还会核对 `XDG_CURRENT_DESKTOP`、Umbriel socket 与 IPC，Denial 等其他会话会被跳过）：
+
+```sh
+sudo pacman -Syu --needed erhai-umbriel
+systemctl --user enable --now erhai-umbriel.service
+erhai-umbriel status
+```
+
+启用后请删除 `~/.config/umbriel/config.toml` 中此前临时使用的 `[events] lid_close/lid_open` 钩子，避免重复关屏。锁屏仍由 systemd-logind 的 `HandleLidSwitch=lock`（`erhai-overrides` 提供）负责，`erhai-umbriel` 不修改锁屏策略。修改配方后推送到 `main` 即由统一工作流自动构建、签名并发布 aarch64 包。
 
 ## 客户端配置
 

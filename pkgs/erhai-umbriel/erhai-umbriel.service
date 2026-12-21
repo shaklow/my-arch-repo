@@ -1,0 +1,16 @@
+[Unit]
+Description=Erhai lid, display power and input guard for Umbriel
+Documentation=https://github.com/shaklow/my-arch-repo
+BindsTo=umbriel.service
+After=umbriel.service
+PartOf=umbriel.service
+
+[Service]
+Type=simple
+ExecCondition=/usr/bin/erhai-umbriel check-session
+ExecStart=/usr/bin/erhai-umbriel run
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=umbriel.service
