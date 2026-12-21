@@ -9,7 +9,7 @@
 - `linux-wallpaperengine-gui`（仅 `x86_64`）：来自 shaklow 分支的动态壁纸管理器，支持 Noctalia 壁纸取色。[Linux Wallpaper Engine GUI](https://github.com/shaklow/linux-wallpaperengine-gui)
 - [gSlapper](#gslapperarm64)（仅 `aarch64`）可选的 Wayland 视频与图片壁纸工具。
 - `wayland-fps`（`x86_64`、`aarch64`）：Wayland/Umbriel 呈现帧率探针，支持自动定位 Wayland 显示与自定义采样间隔。
-- `erhai-umbriel`（仅 `aarch64`）：Arch Erhai 的 Umbriel 盖板守护，合盖后关闭屏幕并屏蔽输入防止误唤醒，仅在 Umbriel 会话运行。
+- `erhai-umbriel`（仅 `aarch64`）：Arch Erhai 的 Umbriel 盖板守护，合盖后关闭内置屏幕并屏蔽输入防止误唤醒，外接显示器时保持蛤壳模式，仅在 Umbriel 会话运行。
 - Arch Erhai UniXNU（仅 `aarch64`）收录 Arch Erhai 内核、配套头文件、`erhai-boot`、`erhai-boot-switch`、`erhai-session-switch` 和 OPD2413 设备包。 [UniXNU 安装指南](https://github.com/shaklow/arch-erhai/blob/arch-erhai-unixnu/docs/unixnu.md)
 
 ## gSlapper（ARM64）
@@ -69,7 +69,9 @@ wayland-fps --help
 
 ### Erhai Umbriel 盖板守护
 
-[erhai-umbriel](pkgs/erhai-umbriel/PKGBUILD) 提供用户态 `erhai-umbriel`，用于 Arch Erhai 上配合 Umbriel 处理键盘盖和输入唤醒：合盖后在 logind 完成锁屏时通过 `umbriel msg dpms-off` 关闭内置屏幕，并抓住触摸屏、手写笔、键盘盖、触控板等输入设备，防止合盖期间被误触唤醒；开盖时释放输入并重新点亮屏幕，不会自动解锁。用户需属于 `input` 组（Erhai 默认用户已加入），`umbriel` 需处于运行状态。
+[erhai-umbriel](pkgs/erhai-umbriel/PKGBUILD) 提供用户态 `erhai-umbriel`，用于 Arch Erhai 上配合 Umbriel 处理键盘盖和输入唤醒：合盖后在 logind 完成锁屏时通过 `umbriel msg dpms-off` 关闭内置屏幕，并抓住触摸屏、手写笔、键盘盖、触控板等输入设备，防止合盖期间被误触唤醒；开盖时释放输入并重新点亮屏幕，不会自动解锁。
+
+外接显示器保持点亮并进入蛤壳模式：合盖只关闭 `DSI-`/`eDP-`/`LVDS-` 内置面板，不会回退去关闭外接屏；只要仍有外接显示器点亮，就只抓住内置触摸屏、手写笔和 Pogo 键盘/触控板，外接键盘鼠标仍可正常使用。合盖期间会跟随输出热插拔与 DPMS 变化切换保护范围；没有外接显示器点亮时则抓住全部交互输入防止误唤醒。用户需属于 `input` 组（Erhai 默认用户已加入），`umbriel` 需处于运行状态。
 
 安装并启用（用户服务按 `WantedBy=umbriel.service` 仅在 Umbriel 会话启动，单元内 `ExecCondition=erhai-umbriel check-session` 还会核对 `XDG_CURRENT_DESKTOP`、Umbriel socket 与 IPC，Denial 等其他会话会被跳过）：
 
@@ -79,7 +81,7 @@ systemctl --user enable --now erhai-umbriel.service
 erhai-umbriel status
 ```
 
-启用后请删除 `~/.config/umbriel/config.toml` 中此前临时使用的 `[events] lid_close/lid_open` 钩子，避免重复关屏。锁屏仍由 systemd-logind 的 `HandleLidSwitch=lock`（`erhai-overrides` 提供）负责，`erhai-umbriel` 不修改锁屏策略。修改配方后推送到 `main` 即由统一工作流自动构建、签名并发布 aarch64 包。
+启用后请删除 `~/.config/umbriel/config.toml` 中此前临时使用的 `[events] lid_close/lid_open` 钩子，避免重复关屏。锁屏仍由 systemd-logind 的 `HandleLidSwitch=lock`（`phonewave-system` 提供）负责，`erhai-umbriel` 不修改锁屏策略。修改配方后推送到 `main` 即由统一工作流自动构建、签名并发布 aarch64 包。
 
 ## 客户端配置
 

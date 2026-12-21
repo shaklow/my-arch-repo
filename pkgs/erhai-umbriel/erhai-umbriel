@@ -2,10 +2,12 @@
 """Erhai lid, display power and input guard for Umbriel sessions.
 
 Watches the gpio-keys SW_LID switch. After the lid closes (and logind has
-locked the session), grabs the touchscreen, pen, keyboard cover and touchpad
-so input cannot wake the panel, then turns the built-in display off through
-Umbriel IPC. Opening the lid releases the grabs and powers the display back
-on. It refuses to run unless the current session is Umbriel.
+locked the session), turns the built-in display off through Umbriel IPC and
+grabs the touchscreen, pen, keyboard cover and touchpad so input cannot wake
+the panel. External displays stay on in clamshell mode; while one is lit only
+built-in inputs are grabbed, leaving external keyboards and mice usable.
+Opening the lid releases the grabs and powers the built-in display back on.
+It refuses to run unless the current session is Umbriel.
 """
 import argparse
 import errno
@@ -105,7 +107,7 @@ def parse_outputs(text):
             continue
         if not line[0].isspace():
             name = line.split()[0]
-            current = {"name": name, "enabled": False, "power": ""}
+            current = {"name": name, "enabled": False, "powered": False, "power": ""}
             outputs.append(current)
         elif current is not None:
             stripped = line.strip()
@@ -113,6 +115,7 @@ def parse_outputs(text):
                 current["enabled"] = stripped.split(":", 1)[1].strip().lower() == "yes"
             elif stripped.lower().startswith("power:"):
                 current["power"] = stripped.split(":", 1)[1].strip().lower()
+                current["powered"] = current["power"] == "on"
     return outputs
 
 
@@ -126,16 +129,18 @@ def list_outputs():
     return parse_outputs(result.stdout)
 
 
+def is_internal_output(name):
+    return name.startswith(("DSI-", "eDP-", "LVDS-"))
+
+
 def select_outputs(requested):
     outputs = [output for output in list_outputs() if output["enabled"]]
     names = [output["name"] for output in outputs]
     if requested:
         return [name for name in requested if name in names] or requested
-    for preferred in ("DSI-1",):
-        if preferred in names:
-            return [preferred]
-    internal = [name for name in names if name.startswith(("DSI-", "eDP-", "LVDS-"))]
-    return internal or names
+    # A closed lid covers the built-in panels. External displays stay on so
+    # the tablet can be used in clamshell mode; never fall back to them.
+    return [name for name in names if is_internal_output(name)]
 
 
 def set_dpms(action, outputs):
@@ -203,6 +208,37 @@ def device_name(node):
         return os.path.basename(node)
 
 
+def is_builtin_input(node):
+    """Whether an input device belongs to the tablet or its Pogo keyboard cover.
+
+    External USB/Bluetooth keyboards, mice and touchpads stay usable when an
+    external display is lit in clamshell mode. Built-in touch, pen and Pogo
+    devices are unreachable behind the closed lid and are still guarded.
+    """
+    directory = Path("/sys/class/input") / os.path.basename(node) / "device"
+    try:
+        phys = (directory / "phys").read_text().strip()
+    except OSError:
+        phys = ""
+    if phys.startswith(("pogo/", "input/")):
+        return True
+    real = os.path.realpath(directory)
+    return "/spi_master/" in real or "/pogo/" in real
+
+
+def has_powered_external_output(outputs=None, excluded=()):
+    if outputs is None:
+        outputs = list_outputs()
+    excluded = set(excluded)
+    return any(
+        output["enabled"]
+        and output.get("powered", False)
+        and output["name"] not in excluded
+        and not is_internal_output(output["name"])
+        for output in outputs
+    )
+
+
 def scan_grabbable_inputs():
     """Interactive input devices except lid switches, power keys and jacks."""
     result = []
@@ -229,33 +265,51 @@ class InputGuard:
     def __init__(self):
         self.fds = {}
 
-    def grab_all(self):
-        for node, device in scan_grabbable_inputs():
-            if node in self.fds:
-                continue
+    def _release(self, node, fd):
+        try:
+            fcntl.ioctl(fd, EVIOCGRAB, 0)
+        except OSError:
+            pass
+        try:
+            os.close(fd)
+        except OSError:
+            pass
+        log(f"released {device_name(node)} ({node})")
+
+    def _grab(self, node, device):
+        try:
+            fd = os.open(node, os.O_RDWR | os.O_NONBLOCK)
             try:
-                fd = os.open(node, os.O_RDWR | os.O_NONBLOCK)
-                try:
-                    fcntl.ioctl(fd, EVIOCGRAB, 1)
-                except OSError:
-                    os.close(fd)
-                    raise
-                self.fds[node] = fd
-                log(f"grabbed {device} ({node})")
-            except OSError as error:
-                log(f"cannot grab {device} ({node}): {error.strerror or error}")
+                fcntl.ioctl(fd, EVIOCGRAB, 1)
+            except OSError:
+                os.close(fd)
+                raise
+            self.fds[node] = fd
+            log(f"grabbed {device} ({node})")
+        except OSError as error:
+            log(f"cannot grab {device} ({node}): {error.strerror or error}")
+
+    def sync(self, builtin_only=False):
+        """Grab wanted devices and release removed or no longer wanted ones."""
+        targets = {}
+        for node, device in scan_grabbable_inputs():
+            if builtin_only and not is_builtin_input(node):
+                continue
+            targets[node] = device
+        for node, fd in list(self.fds.items()):
+            if node not in targets:
+                self._release(node, fd)
+                del self.fds[node]
+        for node, device in targets.items():
+            if node not in self.fds:
+                self._grab(node, device)
+
+    def grab_all(self):
+        self.sync(False)
 
     def release_all(self):
         for node, fd in list(self.fds.items()):
-            try:
-                fcntl.ioctl(fd, EVIOCGRAB, 0)
-            except OSError:
-                pass
-            try:
-                os.close(fd)
-            except OSError:
-                pass
-            log(f"released {device_name(node)} ({node})")
+            self._release(node, fd)
         self.fds.clear()
 
 
@@ -310,13 +364,19 @@ def cmd_status(_args):
     if ok:
         outputs = list_outputs()
         for output in outputs:
+            kind = "internal" if is_internal_output(output["name"]) else "external"
             power = ""
             dpms_file = Path(f"/sys/class/drm/card0-{output['name']}/dpms")
             try:
                 power = f" dpms={dpms_file.read_text().strip()}"
             except OSError:
                 pass
-            print(f"output: {output['name']} enabled={'yes' if output['enabled'] else 'no'}{power}")
+            print(
+                f"output: {output['name']} ({kind}) enabled={'yes' if output['enabled'] else 'no'} "
+                f"powered={'on' if output.get('powered') else 'off'}{power}"
+            )
+        if has_powered_external_output(outputs):
+            print("clamshell: external display active; only built-in inputs will be guarded")
     devices = scan_grabbable_inputs()
     print("guarded inputs: " + (", ".join(name for _, name in devices) if devices else "none"))
     return 0
@@ -352,20 +412,28 @@ def cmd_run(args):
         if not lid_closed or applied:
             return
         outputs = select_outputs(args.output)
+        clamshell = has_powered_external_output(excluded=outputs)
         if args.dry_run:
-            log(f"dry-run: would grab inputs and turn off {', '.join(outputs) or 'no outputs'}")
+            scope = "built-in " if clamshell else ""
+            log(f"dry-run: would grab {scope}inputs and turn off {', '.join(outputs) or 'no outputs'}")
+            if clamshell:
+                log("dry-run: external display stays on (clamshell mode)")
             applied = True
             blanked = outputs
             return
         if not args.no_grab:
-            guard.grab_all()
+            guard.sync(builtin_only=clamshell)
         if outputs:
             if set_dpms("dpms-off", outputs):
                 log(f"display off: {', '.join(outputs)}")
             else:
                 log("display off failed")
+        elif clamshell:
+            log("external display active; leaving it on")
         else:
-            log("no enabled output to power off")
+            log("no enabled internal output to power off")
+        if clamshell:
+            log("clamshell mode: external display stays on; external inputs stay usable")
         applied = True
         blanked = outputs
 
@@ -427,8 +495,11 @@ def cmd_run(args):
                         lid_fd = None
             if pending_deadline is not None and now >= pending_deadline:
                 apply_close()
-            if applied and lid_closed and not args.no_grab and now - last_scan >= 1.0:
-                guard.grab_all()
+            if applied and lid_closed and not args.no_grab and not args.dry_run and now - last_scan >= 1.0:
+                # Follow hotplug and DPMS changes while the lid stays closed:
+                # an external display turns clamshell mode on or off.
+                clamshell = has_powered_external_output(excluded=blanked)
+                guard.sync(builtin_only=clamshell)
                 last_scan = now
             timeout = 0.25
             if pending_deadline is not None:
@@ -467,7 +538,7 @@ def cmd_run(args):
 
 def main():
     parser = argparse.ArgumentParser(prog="erhai-umbriel", description=__doc__)
-    parser.add_argument("--version", action="version", version="erhai-umbriel 0.1.0")
+    parser.add_argument("--version", action="version", version="erhai-umbriel 0.1.1")
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     check = subparsers.add_parser("check-session", help="exit 0 only in an active Umbriel session")
@@ -477,7 +548,12 @@ def main():
     status.set_defaults(func=cmd_status)
 
     run = subparsers.add_parser("run", help="watch the lid and guard the display")
-    run.add_argument("--output", action="append", metavar="NAME", help="output to power off (repeatable; default DSI-1 or all internal outputs)")
+    run.add_argument(
+        "--output",
+        action="append",
+        metavar="NAME",
+        help="output to power off (repeatable; default all enabled internal outputs; external displays stay on)",
+    )
     run.add_argument("--delay", type=float, default=0.4, metavar="SECONDS", help="delay after lid close before blanking (default 0.4)")
     run.add_argument("--no-grab", action="store_true", help="do not grab input devices while the lid is closed")
     run.add_argument("--dry-run", action="store_true", help="log actions without grabbing or changing DPMS")
