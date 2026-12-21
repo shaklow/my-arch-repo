@@ -161,9 +161,9 @@ sudo erhai-boot verify
 
 [切换默认内核和迁移旧版](https://github.com/shaklow/arch-erhai/blob/arch-erhai-unixnu/docs/kernel-series.md)
 
-### Erhai GPU 测试内核
+### Erhai 显示测试内核
 
-测试源中的 `linux-erhai-testing 1:7.3.7-8` 和对应头文件是独立的 GPU 实验版。仅供已验证正式版 Ubuntu 快充方案的 C.34 QBG 设备。保留正式内核和默认启动项，按[测试说明](https://github.com/shaklow/arch-erhai/blob/arch-erhai-unixnu/docs/gpu-trial.md)操作。请将测试源放在正式源之后。
+测试源提供独立的 `linux-erhai-testing` 和配套头文件。版本 `1:7.3.7-9` 测试双 DSI 共享控制器刷新，停用上一版 GPU 升频实验。仅供已验证正式版 Ubuntu 快充方案的 C.34 QBG 设备。保留正式内核和默认启动项，按[测试说明](https://github.com/shaklow/arch-erhai/blob/arch-erhai-unixnu/docs/gpu-trial.md)操作。请将测试源放在正式源之后。
 
 ### Erhai Mesa 正式版
 
