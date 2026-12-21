@@ -165,12 +165,19 @@ sudo erhai-boot verify
 
 测试源中的 `linux-erhai-testing 1:7.3.7-8` 和对应头文件是独立的 GPU 实验版。仅供已验证正式版 Ubuntu 快充方案的 C.34 QBG 设备。保留正式内核和默认启动项，按[测试说明](https://github.com/shaklow/arch-erhai/blob/arch-erhai-unixnu/docs/gpu-trial.md)操作。仅测内核时可将下方测试源放在官方源之后，避免顺带切换 Mesa。
 
-### Erhai Mesa 测试源
+### Erhai Mesa 正式版
 
-测试版 `1:26.3.2-2.3` 基于 Arch Linux ARM，包含 Ubuntu Erhai 的 Adreno 修复、A8xx 循环只读数据复用和显式同步修复。已使用官方 Mesa 的系统可保留 `phonewave-image-erhai`。先记录 `pacman -Q mesa vulkan-freedreno`，确认能切到 TTY 或通过 SSH 恢复，再测试。
+ARM64 正式源提供同名的 Mesa 与三个 Vulkan 包。将 `[myarchrepo]` 放在 `[extra]` 前会影响所有 ARM64 设备。仅在希望使用这套驱动时这样设置。已装 `1:26.3.2-2.3` 的设备无需重装。仅为 Mesa 启用过测试源时可移除该条目，测试内核用户将测试源放在正式源之后。
 
-仅在 OPD2413 上测试专用 Mesa 时，把以下条目放在 `[extra]` 之前，沿用上面导入的签名公钥。
-如果已经启用此源，只调整源顺序。四个 Mesa 包要在同一次事务内更新。
+```sh
+sudo pacman -Syu --needed myarchrepo/{mesa,vulkan-freedreno,vulkan-swrast,vulkan-mesa-implicit-layers}
+```
+
+以后使用 `sudo pacman -Syu`。恢复官方驱动时将 `[extra]` 放到两个自定义源之前，再运行 `sudo pacman -Syu extra/{mesa,vulkan-freedreno,vulkan-swrast,vulkan-mesa-implicit-layers}`。重启图形会话验证。[补丁与验证记录](https://github.com/shaklow/arch-erhai/blob/arch-erhai-unixnu/docs/mesa-audit.md)
+
+### Erhai 测试源
+
+仅在需要实验内核时添加。沿用正式源签名公钥。
 
 ```ini
 [myarchrepo-erhai-testing]
@@ -178,15 +185,6 @@ SigLevel = Required TrustedOnly
 Server = https://repo.erenche.one/testing/$arch
 Server = https://github.com/shaklow/my-arch-repo/releases/download/packages-erhai-testing-$arch
 ```
-
-```bash
-sudo pacman -Syu myarchrepo-erhai-testing/{mesa,vulkan-freedreno,vulkan-swrast,vulkan-mesa-implicit-layers}
-```
-
-回到标准驱动时，删除测试源条目，再运行
-`sudo pacman -Syu extra/{mesa,vulkan-freedreno,vulkan-swrast,vulkan-mesa-implicit-layers}`。
-在使用测试源期间，该源中的 Mesa 套件优先于 `[extra]`。候选版通过 ARM64 离线测试，
-设备渲染和性能仍待实机验证。[Mesa 候选版记录](https://github.com/shaklow/arch-erhai/blob/arch-erhai-unixnu/docs/mesa-audit.md#mesa-2632)
 
 ## 新增或更新二进制软件包
 

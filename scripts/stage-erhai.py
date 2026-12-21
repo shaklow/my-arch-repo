@@ -176,8 +176,8 @@ def sha256(path):
 
 def channel_packages(group, artifact, channel):
     packages = package_set(group, artifact)
-    if group == "mesa" and channel != "testing":
-        raise ValueError("Erhai Mesa is restricted to the testing repository")
+    if group == "mesa" and channel != "main":
+        raise ValueError("Erhai Mesa is restricted to the ARM64 main repository")
     if group != "kernel":
         return packages
     testing = {"linux-erhai-testing", "linux-erhai-testing-headers"}
@@ -246,7 +246,13 @@ def main():
     repo = os.environ["GITHUB_REPOSITORY"]
     assets = set(args.release_assets.read_text().splitlines())
     indexed = indexed_packages(args.database)
-    automatic_inputs = release_inputs({artifact["group"] for artifact in artifacts} | {"kernel"})
+    groups = {artifact["group"] for artifact in artifacts} | {"kernel"}
+    if args.channel == "main":
+        groups.add("mesa")
+    automatic_inputs = release_inputs(groups)
+    if args.channel == "main" and "mesa" in automatic_inputs:
+        stage_packages("mesa", automatic_inputs["mesa"], indexed, assets,
+                       args.database.parent, args.channel)
     # Testing has no pinned legacy kernel. Only import verified releases.
     if args.channel == "testing" and "kernel" in automatic_inputs:
         stage_packages("kernel", automatic_inputs["kernel"], indexed, assets,
