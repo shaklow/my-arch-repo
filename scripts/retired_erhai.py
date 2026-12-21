@@ -29,6 +29,15 @@ def retirement_names(packages, channel="main"):
         found = TESTING.keys() & packages.keys()
         if not found:
             return []
+        if found == TESTING.keys():
+            versions = {packages[n].get("%VERSION%", "") for n in found}
+            if len(versions) == 1:
+                version = versions.pop()
+                if version != "1:7.3.7-3" and re.fullmatch(r"1:\d+\.\d+\.\d+-\d+", version):
+                    escaped = version.replace(":", "_epoch_")
+                    if all(packages[n].get("%FILENAME%") == f"{n}-{escaped}-aarch64.pkg.tar.xz"
+                           for n in found):
+                        return []
         if found != TESTING.keys() or any(
             packages[n].get("%FILENAME%") != TESTING[n] for n in found
         ):

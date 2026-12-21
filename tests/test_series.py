@@ -44,7 +44,7 @@ class SeriesTests(unittest.TestCase):
                                 for p in artifact["packages"]]
         self.assertEqual(set(stage("kernel", artifact, "main")), names)
         self.assertEqual(stage("kernel", artifact, "testing"), {})
-        for invalid in (names - {"linux-erhai-lts-headers"}, names | self.testing):
+        for invalid in (names - {"linux-erhai-lts-headers"}, names | {"linux-erhai-testing"}):
             with self.assertRaises(ValueError):
                 stage("kernel", self.archive(invalid), "main")
         artifact["packages"] = [p.replace("lts-headers-1_epoch", "lts-headers-2_epoch")
@@ -66,6 +66,18 @@ class SeriesTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             retirement_names(indexed, "testing")
         del indexed["linux-erhai-testing"]
+        with self.assertRaises(ValueError):
+            retirement_names(indexed, "testing")
+
+    def test_three_series(self):
+        main = self.main | {"linux-erhai-lts", "linux-erhai-lts-headers"}
+        artifact = self.archive(main | self.testing)
+        self.assertEqual(set(stage("kernel", artifact, "main")), main)
+        self.assertEqual(set(stage("kernel", artifact, "testing")), self.testing)
+        indexed = {n: {"%VERSION%": "1:7.3.7-8", "%FILENAME%": n + "-1_epoch_7.3.7-8-aarch64.pkg.tar.xz"}
+                   for n in self.testing}
+        self.assertEqual(retirement_names(indexed, "testing"), [])
+        indexed["linux-erhai-testing"]["%VERSION%"] = "1:7.3.7-3"
         with self.assertRaises(ValueError):
             retirement_names(indexed, "testing")
 

@@ -115,7 +115,8 @@ def package_set(group, artifact):
         # archive before publishing both current series in the main database.
         if artifact.get("unixnu"):
             for series in ({"linux-erhai"}, {"linux-erhai", "linux-erhai-lts"},
-                           {"linux-erhai", "linux-erhai-testing"}):
+                           {"linux-erhai", "linux-erhai-testing"},
+                           {"linux-erhai", "linux-erhai-lts", "linux-erhai-testing"}):
                 if names != BOOT_PACKAGES | series | {k + "-headers" for k in series}:
                     continue
                 if artifact.get("container") or any(
@@ -246,6 +247,10 @@ def main():
     assets = set(args.release_assets.read_text().splitlines())
     indexed = indexed_packages(args.database)
     automatic_inputs = release_inputs({artifact["group"] for artifact in artifacts} | {"kernel"})
+    # Testing has no pinned legacy kernel. Only import verified releases.
+    if args.channel == "testing" and "kernel" in automatic_inputs:
+        stage_packages("kernel", automatic_inputs["kernel"], indexed, assets,
+                       args.database.parent, args.channel)
     for pinned in artifacts:
         group = pinned["group"]
         artifact = automatic_inputs.get(group)
