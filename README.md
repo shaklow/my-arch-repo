@@ -186,13 +186,13 @@ sudo erhai-boot verify
 
 ### Erhai Mesa 正式版
 
-ARM64 正式源提供同名的 Mesa 与三个 Vulkan 包。将 `[myarchrepo]` 放在 `[extra]` 前会影响所有 ARM64 设备。仅在希望使用这套驱动时这样设置。已装 `1:26.3.2-2.3` 的设备无需重装。仅为 Mesa 启用过测试源时可移除该条目，测试内核用户将测试源放在正式源之后。
+ARM64 正式源提供同名的 Mesa 与三个 Vulkan 包。将 `[myarchrepo]` 放在 `[extra]` 前会影响所有 ARM64 设备。仅在希望使用这套驱动时这样设置。若已升级 libdisplay-info 到 0.4.0，请将四个图形包一起升级至 `1:26.3.2-2.4` 或更新版本。旧版 -2.3 的两个 Vulkan 驱动依赖 libdisplay-info.so.3，不能用指向 .so.4 的软链接替代。仅为 Mesa 启用过测试源时可移除该条目，测试内核用户将测试源放在正式源之后。
 
 ```sh
 sudo pacman -Syu --needed myarchrepo/{mesa,vulkan-freedreno,vulkan-swrast,vulkan-mesa-implicit-layers}
 ```
 
-以后使用 `sudo pacman -Syu`。恢复官方驱动时将 `[extra]` 放到两个自定义源之前，再运行 `sudo pacman -Syu extra/{mesa,vulkan-freedreno,vulkan-swrast,vulkan-mesa-implicit-layers}`。重启图形会话验证。[补丁与验证记录](https://github.com/shaklow/arch-erhai/blob/arch-erhai-unixnu/docs/mesa-audit.md)
+每天检查 Mesa 上游配方和 ARM64 官方源的 libdisplay-info ABI。两个 Vulkan 驱动都要求匹配的 SONAME。以后使用 `sudo pacman -Syu`，若遇到依赖冲突请等待匹配的重建包或整体切回官方版。恢复官方驱动时将 `[extra]` 放到两个自定义源之前，再运行 `sudo pacman -Syu extra/{mesa,vulkan-freedreno,vulkan-swrast,vulkan-mesa-implicit-layers}`。重启图形会话验证。[补丁与验证记录](https://github.com/shaklow/arch-erhai/blob/arch-erhai-unixnu/docs/mesa-audit.md)
 
 ### Erhai 测试源
 
