@@ -1,0 +1,145 @@
+--- a/src/evdev-mt-touchpad.c
++++ b/src/evdev-mt-touchpad.c
+@@ -27,6 +27,7 @@
+ #include <limits.h>
+ #include <math.h>
+ #include <stdbool.h>
++#include <string.h>
+ 
+ #ifdef HAVE_LIBWACOM
+ #include <libwacom/libwacom.h>
+@@ -1793,6 +1794,77 @@
+ 	tp_button_post_process_state(tp);
+ }
+ 
++/* Use the existing 5 mm auto-drag-lock margins. Only the tap state
++ * machine owns the button. This timer emits relative motion only. */
++static double
++tp_edge_speed(double pos, double low, double high, double margin)
++{
++	double depth = pos < low ? pos - low : pos > high ? pos - high : 0;
++	if (depth == 0 || margin <= 0)
++		return 0;
++	return copysign(1.5 + 5.5 * fmin(fabs(depth) / margin, 1.0), depth);
++}
++
++static struct normalized_coords
++tp_edge_velocity(struct tp_dispatch *tp)
++{
++	struct tp_touch *t;
++	struct normalized_coords v = {0};
++
++	if (!tp->erhai.enabled || tp->device->is_suspended ||
++	    !tp->tap.enabled || !tp->tap.drag_enabled || tp->tap.suspended ||
++	    tp->tap.state != TAP_STATE_1FGTAP_DRAGGING ||
++	    !(tp->tap.buttons_pressed & bit(1)) || tp->nfingers_down != 1 ||
++	    tp->buttons.state || tp->dwt.keyboard_active || tp->palm.trackpoint_active)
++		return v;
++
++	tp_for_each_touch(tp, t) {
++		if (!tp_touch_active(tp, t))
++			continue;
++		v.x = tp_edge_speed(t->point.x, tp->tap.edges.left,
++				    tp->tap.edges.right, tp->tap.edges.left);
++		v.y = tp_edge_speed(t->point.y, tp->tap.edges.top,
++				    tp->tap.edges.bottom, tp->tap.edges.top);
++		double scale = fmax(1.0, hypot(v.x, v.y) / 7.0);
++		v.x /= scale;
++		v.y /= scale;
++		break;
++	}
++	return v;
++}
++
++static void
++tp_edge_tick(usec_t now, void *data)
++{
++	struct tp_dispatch *tp = data;
++	struct normalized_coords v = tp_edge_velocity(tp);
++
++	if (v.x == 0 && v.y == 0)
++		return;
++
++	struct device_float_coords raw = {
++		.x = v.x / tp->accel.x_scale_coeff,
++		.y = v.y / tp->accel.y_scale_coeff,
++	};
++	struct device_float_coords unaccel = tp_scale_to_xaxis(tp, raw);
++	pointer_notify_motion(&tp->device->base, now, &v, &unaccel);
++	libinput_timer_set(&tp->erhai.timer, usec_add(now, usec_from_millis(8)));
++}
++
++static void
++tp_edge_update(struct tp_dispatch *tp, usec_t time)
++{
++	if (!tp->erhai.enabled)
++		return;
++
++	struct normalized_coords v = tp_edge_velocity(tp);
++	if (v.x == 0 && v.y == 0)
++		libinput_timer_cancel(&tp->erhai.timer);
++	else if (usec_is_zero(tp->erhai.timer.expire))
++		libinput_timer_set(&tp->erhai.timer,
++				   usec_add(time, usec_from_millis(120)));
++}
++
+ static void
+ tp_post_events(struct tp_dispatch *tp, usec_t time)
+ {
+@@ -1855,6 +1927,7 @@
+ 	tp_pre_process_state(tp, time);
+ 	tp_process_state(tp, time);
+ 	tp_post_events(tp, time);
++	tp_edge_update(tp, time);
+ 	tp_post_process_state(tp, time);
+ 
+ 	tp_clickpad_middlebutton_apply_config(tp->device);
+@@ -1986,6 +2059,7 @@
+ 	}
+ 	tp->dwt.keyboard_active = false;
+ 
++	libinput_timer_cancel(&tp->erhai.timer);
+ 	tp_remove_tap(tp);
+ 	tp_remove_buttons(tp);
+ 	tp_remove_sendevents(tp);
+@@ -2002,6 +2076,7 @@
+ 	libinput_timer_destroy(&tp->arbitration.arbitration_timer);
+ 	libinput_timer_destroy(&tp->palm.trackpoint_timer);
+ 	libinput_timer_destroy(&tp->dwt.keyboard_timer);
++	libinput_timer_destroy(&tp->erhai.timer);
+ 	libinput_timer_destroy(&tp->tap.timer);
+ 	libinput_timer_destroy(&tp->gesture.finger_count_switch_timer);
+ 	libinput_timer_destroy(&tp->gesture.hold_timer);
+@@ -2023,6 +2098,7 @@
+ 	usec_t now = libinput_now(tp_libinput_context(tp));
+ 	struct tp_touch *t;
+ 
++	libinput_timer_cancel(&tp->erhai.timer);
+ 	/* Unroll the touchpad state.
+ 	 * Release buttons first. If tp is a clickpad, the button event
+ 	 * must come before the touch up. If it isn't, the order doesn't
+@@ -3630,6 +3706,11 @@
+ {
+ 	char timer_name[64];
+ 
++	const char *phys = libevdev_get_phys(device->evdev);
++	tp->erhai.enabled = phys && strcmp(phys, "pogo/input1") == 0;
++	libinput_timer_init(&tp->erhai.timer, tp_libinput_context(tp),
++			    "Erhai edge drag", tp_edge_tick, tp);
++
+ 	list_init(&tp->sendevents.external_mice_list);
+ 
+ 	snprintf(timer_name,
+--- a/src/evdev-mt-touchpad.h
++++ b/src/evdev-mt-touchpad.h
+@@ -492,6 +492,10 @@
+ 			int left, right, top, bottom;
+ 		} edges;
+ 	} tap;
++	struct {
++		bool enabled;
++		struct libinput_timer timer;
++	} erhai;
+ 
+ 	struct {
+ 		struct libinput_device_config_3fg_drag config;

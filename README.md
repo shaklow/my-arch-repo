@@ -312,3 +312,15 @@ R2 状态对象只存摘要与观察记录；不会用过期规则按上传时�
 `phonewave-image-erhai` 提供并冲突于 `phonewave-image`，保留 `phonewave-system`。每六小时复用发布流程，验证 Denial 签名的空元包，沿用其中的依赖。Mesa、Freedreno 和隐式层使用 Arch 包名，省略 Mali Panfrost。遇到未知图形依赖或元包开始携带文件时停止发布。仅在 aarch64 正式源发布，不强制替换其他设备的元包。
 
 已切换官方图形包的平板可执行 `sudo pacman -Syu myarchrepo/phonewave-image-erhai mesa vulkan-freedreno vulkan-mesa-implicit-layers`，同意移除冲突的旧元包，随后执行 `pacman -Dk`。已装的官方 Panfrost 可以保留。后续正常运行 `sudo pacman -Syu`。
+
+### Erhai 触控板边缘拖动
+
+可选的 [libinput-erhai](pkgs/libinput-erhai/PKGBUILD) 仅在 aarch64 提供，会替换系统的 `libinput`，不默认安装。它只为物理路径为 `pogo/input1` 的触控板启用边缘移动。此独立版本需要单独跟进上游 libinput 更新。
+
+```sh
+sudo pacman -Syu myarchrepo/libinput-erhai
+```
+
+确认替换官方 libinput 后注销并重新登录。桌面须使用动态链接的系统 libinput，并启用轻点点击和轻点拖动。单指轻点一次，迅速再次触碰并保持，拖到距触控板边缘 5 毫米以内停留 120 毫秒，指针就会沿该方向持续移动。越靠外越快，角落支持斜向移动。回到中间可继续手动拖动，抬手停止移动。松开鼠标按键的时间仍由桌面的拖拽锁设置决定。
+
+恢复官方版本时执行 `sudo pacman -Syu extra/libinput` 并重新登录。
