@@ -287,7 +287,7 @@ jobs:
         env:
           TARGET_ARCH: ${{ matrix.arch }}
         run: |
-          python -m unittest discover -s tests -p test_bgpicker_release.py
+          BGPICKER_TEST_NATIVE=1 python -m unittest discover -s tests -p test_bgpicker_release.py
           sudo -Hu builder python scripts/stage-github-releases.py "$TARGET_ARCH" \
             "repo_dist/$REPO_NAME.db.tar.gz" /tmp/existing_assets.txt
 

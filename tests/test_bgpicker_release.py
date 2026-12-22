@@ -3,6 +3,8 @@ import hashlib
 import importlib.util
 import io
 import json
+import os
+import shutil
 import sys
 import tarfile
 import tempfile
@@ -26,6 +28,33 @@ class NativeInputs(unittest.TestCase):
         self.root = Path(self.tmp.name)
         self.db = self.root / "myarchrepo.db.tar.gz"
         self.version = "0.1.0.umbriel1-3.1"
+
+        # The generic retention PR checks run on stock Ubuntu without Arch tools.
+        # Uncompressed fixture data and the *explicit* ordering of our fixture versions
+        # stand in only for the two OS commands. No production validation is bypassed.
+        # The signing workflow requires real bsdtar and libalpm vercmp here.
+        has_tar, has_cmp = shutil.which("bsdtar"), shutil.which("vercmp")
+        if os.environ.get("BGPICKER_TEST_NATIVE") == "1":
+            self.assertTrue(has_tar and has_cmp, "native archive/vercmp commands required")
+        else:
+            real = policy.subprocess.check_output
+
+            def fixture_command(args, **kwargs):
+                if args[0] == "bsdtar" and not has_tar:
+                    self.assertEqual(args[1], "-xOf")
+                    with tarfile.open(args[2], "r:") as tar:
+                        data = tar.extractfile(args[3]).read()
+                    return data.decode() if kwargs.get("text") else data
+                if args[0] == "vercmp" and not has_cmp:
+                    expected = {(self.version, self.version): 0,
+                                (self.version, "0.1.0.umbriel1-3.10"): -1,
+                                (self.version, "0.1.0.umbriel1-3"): 1}
+                    return str(expected[tuple(args[1:])]) + "\n"
+                return real(args, **kwargs)
+
+            patcher = mock.patch.object(policy.subprocess, "check_output", side_effect=fixture_command)
+            patcher.start()
+            self.addCleanup(patcher.stop)
         self.sha = "a" * 40
         self.tag = policy.PREFIX + self.version
         self.source_hash = "2" * 64
@@ -190,6 +219,8 @@ class NativeInputs(unittest.TestCase):
             with self.subTest(modified=modified), self.assertRaises(ValueError):
                 self.stage(dict(current, **modified), published)
         self.assertEqual([p.name for p in self.stage(current, [name])], [name])
+        (self.root / name).unlink()
+        self.assertEqual([p.name for p in self.stage(dict(current, **{"%VERSION%": "0.1.0.umbriel1-3"}), [])], [name])
 
 
 if __name__ == "__main__":
