@@ -382,7 +382,7 @@ POWER_KEY_BINDING = (
 POWER_KEY_HOLD_SECONDS = float(os.environ.get("ERHAI_UMBRIEL_POWER_HOLD_SECONDS", "0.6"))
 POWER_KEY_SHORT_COMMAND = os.environ.get(
     "ERHAI_UMBRIEL_POWER_SHORT",
-    "noctalia msg session lock && sleep 0.5 && noctalia msg dpms-off",
+    "noctalia msg session lock && noctalia msg dpms-off",
 )
 POWER_KEY_LONG_COMMAND = os.environ.get(
     "ERHAI_UMBRIEL_POWER_LONG",
@@ -1054,7 +1054,7 @@ def cmd_run(args):
 
 def main():
     parser = argparse.ArgumentParser(prog="erhai-umbriel", description=__doc__)
-    parser.add_argument("--version", action="version", version="erhai-umbriel 0.4.0")
+    parser.add_argument("--version", action="version", version="erhai-umbriel 0.4.1")
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     check = subparsers.add_parser("check-session", help="exit 0 only in an active Umbriel session")
