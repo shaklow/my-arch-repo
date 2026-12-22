@@ -278,6 +278,8 @@ LD_LIBRARY_PATH="$rt:$rt/libs:/usr/lib/steam-arm64" ldd "$rt/steamui.so" | grep 
 
 GitHub Actions 每 6 小时检查清单中各项目的最新正式发布，校验 Arch 包的 SHA-256、名称、版本和架构，再用本仓库的密钥签名并更新对应架构的软件源。完整发布的现有版本会跳过。如需立即检查，可手动运行 **Build and Release Pacman Repo** 并勾选 `github_releases_only`。其他直接在 GitHub Releases 提供 Arch 包的项目，在来源清单中登记仓库、目标架构和包名即可。 [来源清单](pkgs/github-releases.json) · [导入工作流](https://github.com/shaklow/my-arch-repo/actions/workflows/build.yml)
 
+例外：[BgPicker 的 Umbriel 分支](https://github.com/shaklow/bgpicker/tree/umbriel-arm64)只导入双架构原生安装测试通过的专用预发布包，核对提交、两个包的校验和与 FFmpeg ABI 后照常签名并同步至 R2；安装或升级：`sudo pacman -Syu myarchrepo/bgpicker-umbriel`。
+
 ## Arch Erhai UniXNU 自动发布
 
 Arch Erhai 的 `arch-erhai-unixnu` 分支通过 ARM64 构建和打包验证后，会发布带构建来源的输入归档并触发软件源签名。导入器验证归档摘要、包名、版本和架构。如果自动触发失败，可手动运行 **Build and Release Pacman Repo** 并勾选 `erhai_only`。 [上游发布工作流](https://github.com/shaklow/arch-erhai/actions/workflows/publish-unixnu.yml)

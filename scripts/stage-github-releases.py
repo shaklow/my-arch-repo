@@ -10,6 +10,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from repo_index import indexed_packages
+import verified_release_input
 
 
 SOURCES = Path(__file__).resolve().parents[1] / "pkgs/github-releases.json"
@@ -28,6 +29,10 @@ def curl(*arguments):
 
 
 def stage_release(source, database, indexed, published_assets):
+    if "policy" in source:
+        if source["policy"] != verified_release_input.POLICY:
+            raise ValueError(f"Unknown GitHub package policy: {source['policy']}")
+        return verified_release_input.stage(source, database, indexed, published_assets, curl)
     repository = source["repository"]
     target_arch = source["arch"]
     names = set(source["packages"])
