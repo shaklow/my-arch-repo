@@ -374,7 +374,7 @@ def read_power_key_events(fd):
     return events
 
 
-POWER_KEY_COMMENT = "# 电源键：短按锁屏并熄屏，长按 0.6 秒打开 Noctalia 电源菜单。"
+POWER_KEY_COMMENT = "# 电源键：短按立即熄屏并延时锁屏，长按 0.6 秒打开 Noctalia 电源菜单。"
 POWER_KEY_BINDING = (
     '"XF86PowerOff" = { action = \'spawn erhai-umbriel power-key press\', '
     "release = 'spawn erhai-umbriel power-key release', repeat = false }"
@@ -382,7 +382,7 @@ POWER_KEY_BINDING = (
 POWER_KEY_HOLD_SECONDS = float(os.environ.get("ERHAI_UMBRIEL_POWER_HOLD_SECONDS", "0.6"))
 POWER_KEY_SHORT_COMMAND = os.environ.get(
     "ERHAI_UMBRIEL_POWER_SHORT",
-    "noctalia msg session lock && noctalia msg dpms-off",
+    "noctalia msg dpms-off && sleep 0.5 && noctalia msg session lock",
 )
 POWER_KEY_LONG_COMMAND = os.environ.get(
     "ERHAI_UMBRIEL_POWER_LONG",
@@ -1054,7 +1054,7 @@ def cmd_run(args):
 
 def main():
     parser = argparse.ArgumentParser(prog="erhai-umbriel", description=__doc__)
-    parser.add_argument("--version", action="version", version="erhai-umbriel 0.4.1")
+    parser.add_argument("--version", action="version", version="erhai-umbriel 0.4.2")
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     check = subparsers.add_parser("check-session", help="exit 0 only in an active Umbriel session")
