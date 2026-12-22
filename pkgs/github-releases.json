@@ -1,1 +1,18 @@
-[]
+[
+  {
+    "repository": "shaklow/bgpicker",
+    "arch": "aarch64",
+    "packages": [
+      "bgpicker-umbriel"
+    ],
+    "policy": "bgpicker-native-v1"
+  },
+  {
+    "repository": "shaklow/bgpicker",
+    "arch": "x86_64",
+    "packages": [
+      "bgpicker-umbriel"
+    ],
+    "policy": "bgpicker-native-v1"
+  }
+]
