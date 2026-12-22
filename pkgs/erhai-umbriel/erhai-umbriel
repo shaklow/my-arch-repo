@@ -8,11 +8,15 @@ the panel. External displays stay on in clamshell mode; while one is lit only
 built-in inputs are grabbed, leaving external keyboards and mice usable.
 Opening the lid releases the grabs and powers the built-in display back on.
 It refuses to run unless the current session is Umbriel.
+
+The power-key subcommand dispatches a short press (lock and display off) and
+a long press (Noctalia session power menu) for an XF86PowerOff keybind.
 """
 import argparse
 import errno
 import fcntl
 import glob
+import json
 import os
 from pathlib import Path
 import select
@@ -336,6 +340,170 @@ def read_lid_events(fd):
     return state
 
 
+POWER_KEY_HOLD_SECONDS = float(os.environ.get("ERHAI_UMBRIEL_POWER_HOLD_SECONDS", "0.6"))
+POWER_KEY_SHORT_COMMAND = os.environ.get(
+    "ERHAI_UMBRIEL_POWER_SHORT",
+    "noctalia msg session lock && sleep 0.5 && noctalia msg dpms-off",
+)
+POWER_KEY_LONG_COMMAND = os.environ.get(
+    "ERHAI_UMBRIEL_POWER_LONG",
+    "noctalia msg panel-open session",
+)
+
+
+def power_key_paths():
+    runtime = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
+    directory = runtime / "erhai-umbriel-power-key"
+    return directory, directory / "state.json", directory / "state.lock"
+
+
+class PowerKeyLock:
+    def __enter__(self):
+        directory, _, lock_file = power_key_paths()
+        directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+        self.fd = os.open(lock_file, os.O_RDWR | os.O_CREAT, 0o600)
+        fcntl.flock(self.fd, fcntl.LOCK_EX)
+        return self
+
+    def __exit__(self, _exc_type, _exc, _traceback):
+        try:
+            fcntl.flock(self.fd, fcntl.LOCK_UN)
+        finally:
+            os.close(self.fd)
+
+
+def read_power_key_state():
+    _, state_file, _ = power_key_paths()
+    try:
+        value = json.loads(state_file.read_text())
+    except (OSError, ValueError):
+        return None
+    return value if isinstance(value, dict) else None
+
+
+def write_power_key_state(state):
+    _, state_file, _ = power_key_paths()
+    temp = state_file.with_name(f".state.{os.getpid()}.tmp")
+    temp.write_text(json.dumps(state))
+    os.replace(temp, state_file)
+
+
+def delete_power_key_state():
+    _, state_file, _ = power_key_paths()
+    try:
+        state_file.unlink()
+    except OSError:
+        pass
+
+
+def spawn_detached(command):
+    subprocess.Popen(
+        ["/bin/sh", "-c", command],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        close_fds=True,
+        start_new_session=True,
+    )
+
+
+def start_power_key_timer(token):
+    subprocess.Popen(
+        [
+            sys.executable,
+            os.path.abspath(__file__),
+            "power-key",
+            "_timer",
+            token,
+            f"{POWER_KEY_HOLD_SECONDS:.6f}",
+        ],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        close_fds=True,
+        start_new_session=True,
+    )
+
+
+def power_key_press():
+    token = f"{os.getpid()}-{time.monotonic_ns()}"
+    with PowerKeyLock():
+        write_power_key_state(
+            {
+                "token": token,
+                "started": time.monotonic(),
+                "status": "pressed",
+            }
+        )
+    start_power_key_timer(token)
+    return 0
+
+
+def power_key_timer(token, hold_seconds):
+    time.sleep(hold_seconds)
+    fire = False
+    with PowerKeyLock():
+        state = read_power_key_state()
+        if (
+            state is not None
+            and state.get("token") == token
+            and state.get("status") == "pressed"
+        ):
+            state["status"] = "fired"
+            write_power_key_state(state)
+            fire = True
+    if fire:
+        spawn_detached(POWER_KEY_LONG_COMMAND)
+    return 0
+
+
+def power_key_release():
+    action = None
+    deadline = time.monotonic() + 0.35
+    while True:
+        with PowerKeyLock():
+            state = read_power_key_state()
+            if state is not None:
+                now = time.monotonic()
+                status = state.get("status")
+                if status == "pressed":
+                    started = float(state.get("started", 0.0))
+                    age = now - started
+                    delete_power_key_state()
+                    if age >= POWER_KEY_HOLD_SECONDS:
+                        action = "long"
+                    elif age >= 0.0:
+                        action = "short"
+                else:
+                    delete_power_key_state()
+                break
+        if time.monotonic() >= deadline:
+            break
+        # The press invocation spawned just before this release may still be
+        # starting up and writing the state file.
+        time.sleep(0.01)
+    if action == "short":
+        spawn_detached(POWER_KEY_SHORT_COMMAND)
+    elif action == "long":
+        spawn_detached(POWER_KEY_LONG_COMMAND)
+    return 0
+
+
+def cmd_power_key(args):
+    if args.phase == "press":
+        return power_key_press()
+    if args.phase == "release":
+        return power_key_release()
+    if args.phase == "_timer" and len(args.timer_args) == 2:
+        try:
+            hold_seconds = float(args.timer_args[1])
+        except ValueError:
+            return 2
+        return power_key_timer(args.timer_args[0], hold_seconds)
+    log("usage: erhai-umbriel power-key {press|release}")
+    return 2
+
+
 def cmd_check_session(_args):
     ok, reason = session_state()
     if not ok:
@@ -538,7 +706,7 @@ def cmd_run(args):
 
 def main():
     parser = argparse.ArgumentParser(prog="erhai-umbriel", description=__doc__)
-    parser.add_argument("--version", action="version", version="erhai-umbriel 0.1.1")
+    parser.add_argument("--version", action="version", version="erhai-umbriel 0.2.0")
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     check = subparsers.add_parser("check-session", help="exit 0 only in an active Umbriel session")
@@ -558,6 +726,14 @@ def main():
     run.add_argument("--no-grab", action="store_true", help="do not grab input devices while the lid is closed")
     run.add_argument("--dry-run", action="store_true", help="log actions without grabbing or changing DPMS")
     run.set_defaults(func=cmd_run)
+
+    power_key = subparsers.add_parser(
+        "power-key",
+        help="short/long press dispatcher for the XF86PowerOff keybind",
+    )
+    power_key.add_argument("phase", help="press or release")
+    power_key.add_argument("timer_args", nargs="*", help=argparse.SUPPRESS)
+    power_key.set_defaults(func=cmd_power_key)
 
     args = parser.parse_args()
     return args.func(args)

@@ -9,7 +9,7 @@
 - `linux-wallpaperengine-gui`（仅 `x86_64`）：来自 shaklow 分支的动态壁纸管理器，支持 Noctalia 壁纸取色。[Linux Wallpaper Engine GUI](https://github.com/shaklow/linux-wallpaperengine-gui)
 - [gSlapper](#gslapperarm64)（仅 `aarch64`）可选的 Wayland 视频与图片壁纸工具。
 - `wayland-fps`（`x86_64`、`aarch64`）：Wayland/Umbriel 呈现帧率探针，支持自动定位 Wayland 显示与自定义采样间隔。
-- `erhai-umbriel`（仅 `aarch64`）：Arch Erhai 的 Umbriel 盖板守护，合盖后关闭内置屏幕并屏蔽输入防止误唤醒，外接显示器时保持蛤壳模式，仅在 Umbriel 会话运行。
+- `erhai-umbriel`（仅 `aarch64`）：Arch Erhai 的 Umbriel 盖板守护，合盖后关闭内置屏幕并屏蔽输入防止误唤醒，外接显示器时保持蛤壳模式，并提供电源键短按/长按分发，仅在 Umbriel 会话运行。
 - `erhai-denial-lid`（仅 `aarch64`）：Arch Erhai 的 Denial 盖板输入守卫，合盖时抓住内置输入阻止盖板触点持续刷新 Denial 的空闲计时，附带 libinput Pogo 键盘 quirk。
 - Arch Erhai UniXNU（仅 `aarch64`）收录 Arch Erhai 内核、配套头文件、`erhai-boot`、`erhai-boot-switch`、`erhai-session-switch` 和 OPD2413 设备包。 [UniXNU 安装指南](https://github.com/shaklow/arch-erhai/blob/arch-erhai-unixnu/docs/unixnu.md)
 
@@ -83,6 +83,14 @@ erhai-umbriel status
 ```
 
 启用后请删除 `~/.config/umbriel/config.toml` 中此前临时使用的 `[events] lid_close/lid_open` 钩子，避免重复关屏。锁屏仍由 systemd-logind 的 `HandleLidSwitch=lock`（`phonewave-system` 提供）负责，`erhai-umbriel` 不修改锁屏策略。修改配方后推送到 `main` 即由统一工作流自动构建、签名并发布 aarch64 包。
+
+`erhai-umbriel` 同时提供 `power-key` 子命令，用于 Umbriel 电源键短按/长按分发：短按在松开时执行锁屏并延时熄屏，长按 0.6 秒打开 Noctalia 的电源菜单（`noctalia msg panel-open session`）。在 `~/.config/umbriel/config.toml` 的 `[keybinds]` 中使用：
+
+```toml
+"XF86PowerOff" = { action = 'spawn erhai-umbriel power-key press', release = 'spawn erhai-umbriel power-key release', repeat = false }
+```
+
+阈值和动作可通过环境变量 `ERHAI_UMBRIEL_POWER_HOLD_SECONDS`、`ERHAI_UMBRIEL_POWER_SHORT`、`ERHAI_UMBRIEL_POWER_LONG` 覆盖。
 
 ### Erhai Denial 盖板输入守卫
 

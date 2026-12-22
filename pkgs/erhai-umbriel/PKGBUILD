@@ -1,7 +1,7 @@
 pkgname=erhai-umbriel
-pkgver=0.1.1
+pkgver=0.2.0
 pkgrel=1
-pkgdesc='Erhai lid, display power and input guard for Umbriel sessions'
+pkgdesc='Erhai lid, power-key and input guard for Umbriel sessions'
 arch=('aarch64')
 url='https://github.com/shaklow/my-arch-repo'
 license=('0BSD')
@@ -10,7 +10,7 @@ depends=('python' 'systemd')
 optdepends=('umbriel: Umbriel Wayland compositor session and DPMS IPC')
 source=('erhai-umbriel' 'erhai-umbriel.service' 'LICENSE')
 sha256sums=(
-  'a41ae811236db7bc041407c85391e4315ae88a3f7f43facb9accec322eba6431'
+  '2b4763fb15f199e23276e87e6210f23768cd7e04230902840cac79f537d2c2e5'
   '58a3772ca7f65e12b2fd92b3533b2b5ecef933a373a51224bbb8f23c5564bbad'
   'd1dc7ba21ac036422830410139f127e0f301fd210c11eefa6738baf01eff3010'
 )
