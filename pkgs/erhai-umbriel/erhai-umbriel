@@ -9,8 +9,11 @@ built-in inputs are grabbed, leaving external keyboards and mice usable.
 Opening the lid releases the grabs and powers the built-in display back on.
 It refuses to run unless the current session is Umbriel.
 
-The power-key subcommand dispatches a short press (lock and display off) and
-a long press (Noctalia session power menu) for an XF86PowerOff keybind.
+While running in the session the guard also grabs the power key and handles it
+directly, so short press toggles display power (locking and turning it off
+when lit, waking it while locked when dark) and a 0.6 second hold opens the
+Noctalia session power menu. The power-key subcommand remains as a keybind
+fallback when the guard service is not running.
 """
 import argparse
 import errno
@@ -33,6 +36,8 @@ EVIOCGRAB = 0x40044590          # _IOW('E', 0x90, int)
 EVIOCGSW = 0x8008451b           # EVIOCGSW(sizeof(unsigned long)) on 64-bit
 EV_SW = 5
 SW_LID = 0
+EV_KEY = 1
+KEY_POWER = 116
 SYN_DROPPED = 3
 INPUT_EVENT = struct.Struct('<qqHHi')  # input_event: timeval + type + code + value
 EVENT_SIZE = INPUT_EVENT.size
@@ -340,6 +345,33 @@ def read_lid_events(fd):
             if resynced is not None:
                 state = resynced
     return state
+
+
+def find_power_key_device():
+    for node in sorted(glob.glob("/dev/input/event*")):
+        folded = device_name(node).lower()
+        if "pwrkey" in folded or "power button" in folded:
+            return node
+    return None
+
+
+def read_power_key_events(fd):
+    try:
+        data = os.read(fd, EVENT_SIZE * 64)
+    except BlockingIOError:
+        return []
+    except OSError as error:
+        if error.errno in (errno.EAGAIN, errno.EINTR):
+            return []
+        raise
+    if not data:
+        raise OSError(errno.ENODEV, "power key device closed")
+    events = []
+    for offset in range(0, len(data) - len(data) % EVENT_SIZE, EVENT_SIZE):
+        _, _, event_type, code, value = INPUT_EVENT.unpack_from(data, offset)
+        if event_type == EV_KEY and code == KEY_POWER and value in (0, 1):
+            events.append(bool(value))
+    return events
 
 
 POWER_KEY_COMMENT = "# 电源键：短按锁屏并熄屏，长按 0.6 秒打开 Noctalia 电源菜单。"
@@ -701,6 +733,11 @@ def cmd_status(_args):
             )
         if has_powered_external_output(outputs):
             print("clamshell: external display active; only built-in inputs will be guarded")
+    power_device = find_power_key_device()
+    print(
+        "power key: "
+        + (f"{power_device} ({device_name(power_device)})" if power_device is not None else "unavailable")
+    )
     devices = scan_grabbable_inputs()
     print("guarded inputs: " + (", ".join(name for _, name in devices) if devices else "none"))
     return 0
@@ -729,6 +766,14 @@ def cmd_run(args):
     pending_deadline = None
     last_scan = 0.0
     warned_no_lid = False
+    power_fd = None
+    warned_no_power = False
+    last_power_scan = 0.0
+    power_pressed = False
+    power_press_time = 0.0
+    power_long_deadline = None
+    power_long_fired = False
+    power_wake_only = False
 
     def apply_close():
         nonlocal applied, blanked, pending_deadline
@@ -790,6 +835,86 @@ def cmd_run(args):
             log("lid opened")
             apply_open()
 
+    def display_is_lit():
+        return any(
+            output["enabled"] and output.get("powered", False)
+            for output in list_outputs()
+        )
+
+    def wake_display():
+        names = [
+            output["name"]
+            for output in list_outputs()
+            if output["enabled"] and not output.get("powered", False)
+        ]
+        if names and set_dpms("dpms-on", names):
+            log(f"power key wake: display on: {', '.join(names)}")
+            return True
+        return False
+
+    def fire_power_long_press():
+        nonlocal power_long_fired, power_long_deadline
+        if power_long_fired or not power_pressed:
+            return
+        power_long_fired = True
+        power_long_deadline = None
+        if args.dry_run:
+            log("dry-run: power key long press: open session menu")
+        else:
+            spawn_detached(POWER_KEY_LONG_COMMAND)
+            log("power key long press: opening session menu")
+
+    def power_key_press():
+        nonlocal power_pressed, power_press_time, power_long_deadline
+        nonlocal power_long_fired, power_wake_only
+        if power_pressed:
+            return
+        now = time.monotonic()
+        power_pressed = True
+        power_press_time = now
+        power_long_fired = False
+        power_long_deadline = now + POWER_KEY_HOLD_SECONDS
+        if args.dry_run:
+            power_wake_only = False
+            log("dry-run: power key press")
+            return
+        if display_is_lit():
+            power_wake_only = False
+            log("power key pressed")
+        else:
+            power_wake_only = True
+            wake_display()
+
+    def power_key_release():
+        nonlocal power_pressed, power_long_deadline, power_long_fired, power_wake_only
+        if not power_pressed:
+            return
+        elapsed = time.monotonic() - power_press_time
+        power_pressed = False
+        power_long_deadline = None
+        if power_long_fired:
+            power_long_fired = False
+            power_wake_only = False
+            return
+        if elapsed >= POWER_KEY_HOLD_SECONDS:
+            power_wake_only = False
+            if args.dry_run:
+                log("dry-run: power key long press: open session menu")
+            else:
+                spawn_detached(POWER_KEY_LONG_COMMAND)
+                log("power key long press: opening session menu")
+            return
+        if power_wake_only:
+            power_wake_only = False
+            log("power key release: display woke")
+            return
+        power_wake_only = False
+        if args.dry_run:
+            log("dry-run: power key short press: lock and display off")
+        else:
+            spawn_detached(POWER_KEY_SHORT_COMMAND)
+            log("power key short press: lock and display off")
+
     log(f"starting (delay={delay:.2f}s, grab={'no' if args.no_grab else 'yes'})")
     try:
         while not stop:
@@ -817,8 +942,39 @@ def cmd_run(args):
                     except OSError as error:
                         log(f"cannot open {path}: {error.strerror or error}")
                         lid_fd = None
+            if power_fd is None and now - last_power_scan >= 1.0:
+                last_power_scan = now
+                path = find_power_key_device()
+                if path is None:
+                    if not warned_no_power:
+                        log("power key device not found; waiting")
+                        warned_no_power = True
+                else:
+                    try:
+                        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+                        if not args.dry_run and not args.no_grab:
+                            try:
+                                fcntl.ioctl(fd, EVIOCGRAB, 1)
+                            except OSError:
+                                os.close(fd)
+                                raise
+                        power_fd = fd
+                        warned_no_power = False
+                        log(f"power key device {path} ({device_name(path)}) ready")
+                    except OSError as error:
+                        if not warned_no_power:
+                            log(f"cannot grab power key {path}: {error.strerror or error}")
+                            warned_no_power = True
+                        power_fd = None
             if pending_deadline is not None and now >= pending_deadline:
                 apply_close()
+            if (
+                power_pressed
+                and not power_long_fired
+                and power_long_deadline is not None
+                and now >= power_long_deadline
+            ):
+                fire_power_long_press()
             if applied and lid_closed and not args.no_grab and not args.dry_run and now - last_scan >= 1.0:
                 # Follow hotplug and DPMS changes while the lid stays closed:
                 # an external display turns clamshell mode on or off.
@@ -828,12 +984,15 @@ def cmd_run(args):
             timeout = 0.25
             if pending_deadline is not None:
                 timeout = max(0.0, min(timeout, pending_deadline - time.monotonic()))
-            if lid_fd is not None:
+            if power_pressed and not power_long_fired and power_long_deadline is not None:
+                timeout = max(0.0, min(timeout, power_long_deadline - time.monotonic()))
+            fds = [fd for fd in (lid_fd, power_fd) if fd is not None]
+            if fds:
                 try:
-                    readable, _, _ = select.select([lid_fd], [], [], timeout)
+                    readable, _, _ = select.select(fds, [], [], timeout)
                 except (InterruptedError, OSError):
                     readable = []
-                if readable:
+                if lid_fd is not None and lid_fd in readable:
                     try:
                         state = read_lid_events(lid_fd)
                         if state is not None:
@@ -845,10 +1004,43 @@ def cmd_run(args):
                         except OSError:
                             pass
                         lid_fd = None
+                if power_fd is not None and power_fd in readable:
+                    try:
+                        for pressed in read_power_key_events(power_fd):
+                            if pressed:
+                                power_key_press()
+                            else:
+                                power_key_release()
+                    except OSError as error:
+                        log(f"power key device lost: {error.strerror or error}")
+                        try:
+                            if not args.dry_run and not args.no_grab:
+                                fcntl.ioctl(power_fd, EVIOCGRAB, 0)
+                        except OSError:
+                            pass
+                        try:
+                            os.close(power_fd)
+                        except OSError:
+                            pass
+                        power_fd = None
+                        power_pressed = False
+                        power_long_deadline = None
+                        power_long_fired = False
+                        power_wake_only = False
             elif timeout > 0:
                 time.sleep(timeout)
     finally:
         guard.release_all()
+        if power_fd is not None:
+            try:
+                if not args.dry_run and not args.no_grab:
+                    fcntl.ioctl(power_fd, EVIOCGRAB, 0)
+            except OSError:
+                pass
+            try:
+                os.close(power_fd)
+            except OSError:
+                pass
         if lid_fd is not None:
             try:
                 os.close(lid_fd)
@@ -862,7 +1054,7 @@ def cmd_run(args):
 
 def main():
     parser = argparse.ArgumentParser(prog="erhai-umbriel", description=__doc__)
-    parser.add_argument("--version", action="version", version="erhai-umbriel 0.3.0")
+    parser.add_argument("--version", action="version", version="erhai-umbriel 0.4.0")
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     check = subparsers.add_parser("check-session", help="exit 0 only in an active Umbriel session")

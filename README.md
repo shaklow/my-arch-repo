@@ -87,7 +87,9 @@ erhai-umbriel status
 
 锁屏仍由 systemd-logind 的 `HandleLidSwitch=lock`（`phonewave-system` 提供）负责，`erhai-umbriel` 不修改锁屏策略。修改配方后推送到 `main` 即由统一工作流自动构建、签名并发布 aarch64 包。
 
-`erhai-umbriel` 同时提供 `power-key` 子命令，用于 Umbriel 电源键短按/长按分发：短按在松开时执行锁屏并延时熄屏，长按 0.6 秒打开 Noctalia 的电源菜单（`noctalia msg panel-open session`）。`erhai-umbriel setup` 会在 `~/.config/umbriel/config.toml` 的 `[keybinds]` 中写入：
+`erhai-umbriel` 运行时还会直接 grab 电源键设备（`pmic_pwrkey`），由守护进程独立处理短按/长按，因此锁屏状态下也能正常控制显示器：短按在屏幕点亮时锁屏并延时熄屏，在屏幕已关闭（包括锁定状态）时点亮屏幕并保持锁定；长按 0.6 秒打开 Noctalia 的电源菜单（`noctalia msg panel-open session`）。
+
+`power-key` 子命令和 `~/.config/umbriel/config.toml` 中的 `XF86PowerOff` 绑定保留为服务未运行时的兜底（服务运行时电源键设备被独占，绑定不会重复触发）。`erhai-umbriel setup` 会写入：
 
 ```toml
 "XF86PowerOff" = { action = 'spawn erhai-umbriel power-key press', release = 'spawn erhai-umbriel power-key release', repeat = false }
