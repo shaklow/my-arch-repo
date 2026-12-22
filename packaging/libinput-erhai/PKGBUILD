@@ -1,0 +1,41 @@
+# Derived from Arch's libinput recipe by Jan Alexander Steffens (heftig).
+pkgname=libinput-erhai
+pkgver=1.33.1
+pkgrel=1.1
+pkgdesc='libinput with tap-drag edge motion on the OnePlus Pogo touchpad'
+arch=(aarch64)
+url='https://github.com/shaklow/my-arch-repo'
+license=(MIT)
+depends=(glibc libevdev libgcc libwacom lua mtdev systemd-libs)
+makedepends=(git meson ninja patch python systemd)
+provides=("libinput=$pkgver" libinput.so)
+conflicts=(libinput)
+optdepends=('libinput-tools: debug utilities')
+validpgpkeys=(3C2C43D9447D5938EF4551EBE23B7E70B467F0BF 0365461DD812EA3A40C43C62D7D87F1F4D766DC1)
+source=("git+https://gitlab.freedesktop.org/libinput/libinput.git?signed#tag=$pkgver"
+        edge-drag.patch test.c)
+b2sums=('726972626bed74834a47c614012d1b86fa2305b57a28a48d62334dd388dd683f3d23ac1fc7f482782ceb4c800d713c3ba5c987eb48568f1df174f817325e9627'
+        '288055cdb45f7905979d99b734601b81080fd1ac3e052ee9cb6e8caafd08b21ace76b14fe0ecdd675c51c181221970a4afc454bc6a0c85fc8074b805662e5cd1'
+        'b89bb3c3597edc9634e13cdd75ac7249e813ffd42d03ac38fb8347b0f3e8191a49a1381396bd91c5469db07fde4373c1fa7774ca6842ff08795d049f3c39c8aa')
+
+prepare() {
+  patch -d "libinput" --batch --fuzz=0 -p1 -i "$srcdir/edge-drag.patch"
+}
+
+build() {
+  arch-meson "libinput" build -Dtests=false -Ddebug-gui=false -Ddocumentation=false
+  meson compile -C build
+}
+
+check() {
+  sed -n '/^\/\* Use the existing 5 mm/,/^tp_edge_update(/p' "libinput/src/evdev-mt-touchpad.c" > edge.inc
+  sed -n '/^tp_edge_update(/,/^}/p' "libinput/src/evdev-mt-touchpad.c" | tail -n +2 >> edge.inc
+  cc -Wall -Wextra -Werror -UNDEBUG -I. test.c -lm -o edge-test
+  ./edge-test
+}
+
+package() {
+  meson install -C build --destdir "$pkgdir"
+  rm -rf "$pkgdir"/usr/{bin,lib/libinput,share/{man,zsh}}
+  install -Dm644 "libinput/COPYING" "$pkgdir/usr/share/licenses/$pkgname/COPYING"
+}

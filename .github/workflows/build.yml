@@ -6,6 +6,8 @@ on:
     paths:
       - 'pkgs/**'
       - 'packaging/gslapper/**'
+      - 'packaging/libinput-erhai/**'
+      - 'tests/test_libinput.py'
       - 'packaging/phonewave-image-erhai/**'
       - 'packaging/linux-wallpaperengine-gui/**'
       - '.github/workflows/build.yml'
@@ -259,6 +261,13 @@ jobs:
         run: |
           sudo -Hu builder python scripts/stage-fluentserial.py --arch '${{ matrix.arch }}' \
             "repo_dist/$REPO_NAME.db.tar.gz" /tmp/existing_assets.txt
+
+      - name: Track Arch Linux ARM libinput and test Erhai edge motion
+        if: matrix.arch == 'aarch64' && matrix.channel == 'main' && !inputs.github_releases_only && !inputs.erhai_only && !inputs.fluentserial_only
+        run: |
+          python -m unittest discover -s tests -p test_libinput.py
+          sudo -Hu builder env PACKAGER="$PACKAGER" python scripts/stage-libinput.py \
+            "repo_dist/$REPO_NAME.db.tar.gz" /tmp/existing_assets.txt ${{ inputs.force_rebuild && '--force' || '' }}
 
       - name: Build stable gSlapper from source on ARM64
         if: matrix.arch == 'aarch64' && matrix.channel == 'main' && !inputs.github_releases_only && !inputs.erhai_only && !inputs.fluentserial_only

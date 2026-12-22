@@ -315,7 +315,9 @@ R2 状态对象只存摘要与观察记录；不会用过期规则按上传时�
 
 ### Erhai 触控板边缘拖动
 
-可选的 [libinput-erhai](pkgs/libinput-erhai/PKGBUILD) 仅在 aarch64 提供，会替换系统的 `libinput`，不默认安装。它只为物理路径为 `pogo/input1` 的触控板启用边缘移动。此独立版本需要单独跟进上游 libinput 更新。
+Arch Erhai 新版 Phonewave 桌面镜像默认安装 [libinput-erhai](packaging/libinput-erhai/PKGBUILD)，仅在 aarch64 提供。它只为物理路径为 `pogo/input1` 的触控板启用边缘移动。复用每 6 小时一次的软件源检查，跟随 Arch Linux ARM extra/libinput 的版本和修订号。检查 Arch 源码校验和与上游签名后，在 ARM64 构建并测试，保留本地补丁修订号。已安装用户正常运行 `sudo pacman -Syu` 即可。
+
+仍使用官方 libinput 的旧系统可以手动切换。
 
 ```sh
 sudo pacman -Syu myarchrepo/libinput-erhai
