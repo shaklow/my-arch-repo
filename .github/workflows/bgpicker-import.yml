@@ -1,0 +1,92 @@
+name: Import tested BgPicker only
+on:
+  workflow_dispatch:
+    inputs:
+      source_run_id:
+        description: 'Optional official BgPicker package run (blank checks the newest release)'
+        required: false
+        type: string
+  # Installing/updating this isolated entry point also catches an existing
+  # release; none of these paths matches the general package builder.
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/bgpicker-import.yml'
+      - 'packaging/bgpicker/**'
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/bgpicker-import.yml'
+      - 'packaging/bgpicker/**'
+      - 'scripts/r2/sync.py'
+      - 'tests/test_bgpicker_instant.py'
+
+permissions: {contents: read}
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('bgpicker-check-{0}', github.run_id) || 'pacman-publish-mirror-retention' }}
+  queue: max
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    container: archlinux:base-devel
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {persist-credentials: false}
+      - run: pacman -Syu --noconfirm --needed python git gnupg curl
+      - name: Test version, CI-proof, signature, scope, retry and mirroring contracts
+        run: BGPICKER_TEST_NATIVE=1 python -m unittest discover -s tests -v
+      - if: github.event_name == 'pull_request'
+        name: Read-only preflight against both real production indexes
+        run: python packaging/bgpicker/instant.py prepare
+
+  publish:
+    needs: validate
+    if: github.repository == 'shaklow/my-arch-repo' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    container: archlinux:base-devel
+    permissions: {contents: write}
+    timeout-minutes: 20
+    outputs:
+      eligible: ${{ steps.checked.outputs.eligible }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {persist-credentials: false}
+      - run: pacman -Syu --noconfirm --needed python github-cli curl gnupg jq
+      - id: checked
+        name: Verify both native inputs and signed baseline indexes
+        env:
+          SOURCE_RUN_ID: ${{ inputs.source_run_id }}
+        run: |
+          python packaging/bgpicker/instant.py prepare
+          echo "eligible=$(jq 'length != 0' "$RUNNER_TEMP/bgpicker-fast-import/state.json")" >> "$GITHUB_OUTPUT"
+      - name: Sign only the verified files; assert no unrelated index entry changes
+        env:
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+        run: python packaging/bgpicker/instant.py sign
+      - name: Upload immutable pairs first, then signed indexes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python packaging/bgpicker/instant.py upload
+
+  mirror:
+    needs: publish
+    if: needs.publish.outputs.eligible == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {persist-credentials: false}
+      # Same verifier and package-before-index mirror. Scope is enforced even
+      # if unrelated files are missing; normal schedules handle their repairs.
+      - name: Mirror only the signed BgPicker update (main, both architectures)
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+          AWS_EC2_METADATA_DISABLED: 'true'
+          AWS_RETRY_MODE: standard
+          AWS_MAX_ATTEMPTS: '5'
+        run: python3 scripts/r2/sync.py --bgpicker-only

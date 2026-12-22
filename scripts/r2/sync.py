@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import tarfile
 import tempfile
 from urllib.parse import quote
 
@@ -77,7 +78,26 @@ def put(path, key, mutable=False):
     print('Published', key, flush=True)
 
 
-def sync(prefix, home, dry):
+def non_bgpicker_members(path):
+    """Content of every unrelated index member, including .files lists."""
+    members = {}
+    own = set()
+    with tarfile.open(path, 'r:gz') as archive:
+        for member in archive:
+            if member.isdir():
+                continue
+            if not member.isfile() or member.name in members:
+                raise ValueError('Unexpected or duplicate pacman index member')
+            data = archive.extractfile(member).read()
+            members[member.name] = hashlib.sha256(data).digest()
+            if member.name.endswith('/desc') and b'%NAME%\nbgpicker-umbriel\n' in data:
+                own.add(member.name.rsplit('/', 1)[0])
+    return {k:v for k,v in members.items() if k.rsplit('/', 1)[0] not in own}
+
+
+def sync(prefix, home, dry, only_bgpicker=False):
+    if only_bgpicker and (dry or prefix not in ("aarch64", "x86_64")):
+        raise ValueError("The immediate BgPicker mirror is for production architectures only")
     tag, repo = TARGETS[prefix]
     dest = home.parent / prefix
     dest.mkdir(parents=True)
@@ -88,6 +108,20 @@ def sync(prefix, home, dry):
         download(tag, name + '.sig', dest)
         verify(db, home)
         indexes[ext] = indexed_packages(db)
+    if only_bgpicker:
+        # Do not advance an unrelated pending release. Read the actual origin
+        # (not a cached CDN response) and compare both previously signed indexes.
+        for ext in ('.db', '.files'):
+            name = repo + ext
+            old = dest / ('previous' + ext)
+            for suffix in ('', '.sig'):
+                aws('get-object', '--key', prefix + '/' + name + suffix, str(old) + suffix)
+            verify(old, home)
+            previous = indexed_packages(old)
+            without = lambda values: {k:v for k,v in values.items() if k != 'bgpicker-umbriel'}
+            if (not previous or without(previous) != without(indexes[ext]) or
+                    non_bgpicker_members(old) != non_bgpicker_members(dest/name)):
+                raise ValueError(f'Unrelated {prefix} index change: leaving this to the regular mirror')
     packages = indexes['.db']
     if not packages or packages != indexes['.files']:
         raise ValueError(f'Mismatched or empty indexes for {prefix}')
@@ -102,7 +136,7 @@ def sync(prefix, home, dry):
         return (head.get('Metadata', {}).get('sha256') == digest and
                 head['ContentLength'] == size)
 
-    for metadata in packages.values():
+    for package_name, metadata in packages.items():
         name = metadata['%FILENAME%']
         key = prefix + '/' + name
         expected = metadata['%SHA256SUM%']
@@ -110,6 +144,8 @@ def sync(prefix, home, dry):
         if (matches(key, expected, int(metadata['%CSIZE%'])) and
                 matches(key + '.sig', hashlib.sha256(sig_data).hexdigest(), len(sig_data))):
             continue
+        if only_bgpicker and package_name != 'bgpicker-umbriel':
+            raise ValueError(f'Unrelated {prefix} object needs repair; normal mirror must run first')
         path = download(tag, name, dest)
         if sha(path) != expected or path.stat().st_size != int(metadata['%CSIZE%']):
             raise ValueError(f'Size or SHA-256 mismatch for {name}')
@@ -135,7 +171,9 @@ def sync(prefix, home, dry):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--dry-run', action='store_true')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--dry-run', action='store_true')
+    mode.add_argument('--bgpicker-only', action='store_true', help='Only update BgPicker in the two main indexes; never repair other packages')
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
         home = Path(tmp) / 'gnupg'
@@ -143,9 +181,9 @@ def main():
         key = Path(__file__).resolve().parents[2] / 'myarchrepo.gpg'
         subprocess.run(['gpg', '--batch', '--homedir', home, '--import', key],
                        env=public_env(), check=True)
-        for prefix in TARGETS:
-            sync(prefix, home, args.dry_run)
-        if not args.dry_run:
+        for prefix in (("aarch64", "x86_64") if args.bgpicker_only else TARGETS):
+            sync(prefix, home, args.dry_run, only_bgpicker=args.bgpicker_only)
+        if not args.dry_run and not args.bgpicker_only:
             put(key, 'myarchrepo.gpg', True)
 
 
