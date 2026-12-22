@@ -74,17 +74,20 @@ wayland-fps --help
 
 外接显示器保持点亮并进入蛤壳模式：合盖只关闭 `DSI-`/`eDP-`/`LVDS-` 内置面板，不会回退去关闭外接屏；只要仍有外接显示器点亮，就只抓住内置触摸屏、手写笔和 Pogo 键盘/触控板，外接键盘鼠标仍可正常使用。合盖期间会跟随输出热插拔与 DPMS 变化切换保护范围；没有外接显示器点亮时则抓住全部交互输入防止误唤醒。用户需属于 `input` 组（Erhai 默认用户已加入），`umbriel` 需处于运行状态。
 
-安装并启用（用户服务按 `WantedBy=umbriel.service` 仅在 Umbriel 会话启动，单元内 `ExecCondition=erhai-umbriel check-session` 还会核对 `XDG_CURRENT_DESKTOP`、Umbriel socket 与 IPC，Denial 等其他会话会被跳过）：
+安装后会自动完成配置：
+
+- 包内附带 `/usr/lib/systemd/user/umbriel.service.wants/erhai-umbriel.service`，由 Umbriel 会话自动拉起用户服务，无需手动 `enable`；单元内 `ExecCondition=erhai-umbriel check-session` 仍会核对 `XDG_CURRENT_DESKTOP`、Umbriel socket 与 IPC，Denial 等其他会话会被跳过。
+- 安装/升级脚本会以当前用户（`SUDO_USER`，或已存在 Umbriel 配置的 `/home` 用户）运行 `erhai-umbriel setup`：在 `~/.config/umbriel/config.toml` 中加入电源键短按/长按绑定，并移除此前临时使用的 `[events]` `lid_close`/`lid_open` DPMS 钩子；已有自定义 `XF86PowerOff` 绑定会保留。
+- 若安装时无法连接用户 systemd，下一次 Umbriel 会话启动时服务的 `ExecStartPre=erhai-umbriel setup` 也会补做配置；安装时若 Umbriel 正在运行，脚本会尝试重启服务使其立即加载新版本。
 
 ```sh
 sudo pacman -Syu --needed erhai-umbriel
-systemctl --user enable --now erhai-umbriel.service
 erhai-umbriel status
 ```
 
-启用后请删除 `~/.config/umbriel/config.toml` 中此前临时使用的 `[events] lid_close/lid_open` 钩子，避免重复关屏。锁屏仍由 systemd-logind 的 `HandleLidSwitch=lock`（`phonewave-system` 提供）负责，`erhai-umbriel` 不修改锁屏策略。修改配方后推送到 `main` 即由统一工作流自动构建、签名并发布 aarch64 包。
+锁屏仍由 systemd-logind 的 `HandleLidSwitch=lock`（`phonewave-system` 提供）负责，`erhai-umbriel` 不修改锁屏策略。修改配方后推送到 `main` 即由统一工作流自动构建、签名并发布 aarch64 包。
 
-`erhai-umbriel` 同时提供 `power-key` 子命令，用于 Umbriel 电源键短按/长按分发：短按在松开时执行锁屏并延时熄屏，长按 0.6 秒打开 Noctalia 的电源菜单（`noctalia msg panel-open session`）。在 `~/.config/umbriel/config.toml` 的 `[keybinds]` 中使用：
+`erhai-umbriel` 同时提供 `power-key` 子命令，用于 Umbriel 电源键短按/长按分发：短按在松开时执行锁屏并延时熄屏，长按 0.6 秒打开 Noctalia 的电源菜单（`noctalia msg panel-open session`）。`erhai-umbriel setup` 会在 `~/.config/umbriel/config.toml` 的 `[keybinds]` 中写入：
 
 ```toml
 "XF86PowerOff" = { action = 'spawn erhai-umbriel power-key press', release = 'spawn erhai-umbriel power-key release', repeat = false }

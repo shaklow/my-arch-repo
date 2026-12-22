@@ -1,8 +1,9 @@
 pkgbase = erhai-umbriel
 	pkgdesc = Erhai lid, power-key and input guard for Umbriel sessions
-	pkgver = 0.2.0
+	pkgver = 0.3.0
 	pkgrel = 1
 	url = https://github.com/shaklow/my-arch-repo
+	install = erhai-umbriel.install
 	arch = aarch64
 	license = 0BSD
 	depends = python
@@ -13,8 +14,8 @@ pkgbase = erhai-umbriel
 	source = erhai-umbriel
 	source = erhai-umbriel.service
 	source = LICENSE
-	sha256sums = 2b4763fb15f199e23276e87e6210f23768cd7e04230902840cac79f537d2c2e5
-	sha256sums = 58a3772ca7f65e12b2fd92b3533b2b5ecef933a373a51224bbb8f23c5564bbad
+	sha256sums = addfc44a4116fb5a0bf550c71a654d6ec06db5cd533ff19bdfc56a86601c08df
+	sha256sums = 0d87ab3a275effb2b00faf49761e60099ecff9d22275a868ede4145037e78f81
 	sha256sums = d1dc7ba21ac036422830410139f127e0f301fd210c11eefa6738baf01eff3010
 
 pkgname = erhai-umbriel

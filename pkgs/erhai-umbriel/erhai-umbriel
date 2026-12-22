@@ -19,6 +19,7 @@ import glob
 import json
 import os
 from pathlib import Path
+import re
 import select
 import shutil
 import signal
@@ -26,6 +27,7 @@ import struct
 import subprocess
 import sys
 import time
+import tomllib
 
 EVIOCGRAB = 0x40044590          # _IOW('E', 0x90, int)
 EVIOCGSW = 0x8008451b           # EVIOCGSW(sizeof(unsigned long)) on 64-bit
@@ -340,6 +342,11 @@ def read_lid_events(fd):
     return state
 
 
+POWER_KEY_COMMENT = "# 电源键：短按锁屏并熄屏，长按 0.6 秒打开 Noctalia 电源菜单。"
+POWER_KEY_BINDING = (
+    '"XF86PowerOff" = { action = \'spawn erhai-umbriel power-key press\', '
+    "release = 'spawn erhai-umbriel power-key release', repeat = false }"
+)
 POWER_KEY_HOLD_SECONDS = float(os.environ.get("ERHAI_UMBRIEL_POWER_HOLD_SECONDS", "0.6"))
 POWER_KEY_SHORT_COMMAND = os.environ.get(
     "ERHAI_UMBRIEL_POWER_SHORT",
@@ -502,6 +509,155 @@ def cmd_power_key(args):
         return power_key_timer(args.timer_args[0], hold_seconds)
     log("usage: erhai-umbriel power-key {press|release}")
     return 2
+
+
+def umbriel_config_path():
+    xdg_config_home = os.environ.get("XDG_CONFIG_HOME")
+    if xdg_config_home:
+        return Path(xdg_config_home) / "umbriel" / "config.toml"
+    home = os.environ.get("HOME")
+    if home:
+        return Path(home) / ".config" / "umbriel" / "config.toml"
+    return Path.home() / ".config" / "umbriel" / "config.toml"
+
+
+def update_umbriel_config(text):
+    """Return (updated_text, changed, preserved_custom_binding)."""
+    lines = text.splitlines(keepends=True)
+    section = None
+    keybinds_header = None
+    changed = False
+    found_current = False
+    preserved_custom = False
+    kept = []
+    header_re = re.compile(r"^\s*\[\s*([^\]]+?)\s*\]\s*(?:#.*)?$")
+    array_header_re = re.compile(r"^\s*\[\[")
+    hook_re = re.compile(
+        r"""^\s*(lid_close|lid_open)\s*=\s*(?P<quote>["'])(?P<value>.*?)(?P=quote)\s*(?:#.*)?$""",
+        re.IGNORECASE,
+    )
+    binding_re = re.compile(
+        r"""^\s*(?:"XF86PowerOff"|'XF86PowerOff'|XF86PowerOff)\s*=""",
+        re.IGNORECASE,
+    )
+
+    index = 0
+    while index < len(lines):
+        line = lines[index]
+        if array_header_re.match(line):
+            section = None
+            kept.append(line)
+            index += 1
+            continue
+        header = header_re.match(line)
+        if header:
+            section = header.group(1).strip()
+            if section == "keybinds" and keybinds_header is None:
+                keybinds_header = len(kept)
+            kept.append(line)
+            index += 1
+            continue
+
+        if section == "events":
+            hook = hook_re.match(line)
+            if hook:
+                key = hook.group(1).lower()
+                value = hook.group("value").lower()
+                if (key == "lid_close" and "noctalia msg dpms-off" in value) or (
+                    key == "lid_open" and "noctalia msg dpms-on" in value
+                ):
+                    changed = True
+                    index += 1
+                    continue
+
+        if section == "keybinds" and binding_re.match(line):
+            if (
+                "erhai-umbriel power-key press" in line
+                and "erhai-umbriel power-key release" in line
+            ):
+                found_current = True
+                kept.append(line)
+            elif (
+                "{" in line
+                and "}" in line
+                and ("erhai-power-key" in line or "noctalia msg session lock" in line)
+            ):
+                kept.append(POWER_KEY_BINDING + ("\n" if line.endswith("\n") else ""))
+                found_current = True
+                changed = True
+            else:
+                # Keep an unrelated user binding instead of replacing it.
+                preserved_custom = True
+                found_current = True
+                kept.append(line)
+            index += 1
+            continue
+
+        kept.append(line)
+        index += 1
+
+    if not found_current:
+        insertion = [POWER_KEY_COMMENT + "\n", POWER_KEY_BINDING + "\n"]
+        if keybinds_header is not None:
+            if not kept[keybinds_header].endswith("\n"):
+                kept[keybinds_header] += "\n"
+            kept[keybinds_header + 1:keybinds_header + 1] = insertion
+        else:
+            if kept and not kept[-1].endswith("\n"):
+                kept[-1] += "\n"
+            if kept and kept[-1].strip():
+                kept.append("\n")
+            kept.append("[keybinds]\n")
+            kept.extend(insertion)
+        changed = True
+
+    return "".join(kept), changed, preserved_custom
+
+
+def write_text_atomic(path, text, mode):
+    temp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    temp.write_text(text)
+    os.chmod(temp, mode)
+    os.replace(temp, path)
+
+
+def cmd_setup(_args):
+    config = umbriel_config_path()
+    if not config.exists() and not config.is_symlink():
+        default_config = Path("/usr/share/umbriel/config.toml")
+        if not default_config.is_file():
+            log(f"cannot create {config}: {default_config} is missing")
+            return 1
+        config.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        config.write_text(default_config.read_text())
+        os.chmod(config, 0o600)
+    target = config.resolve() if config.is_symlink() else config
+    try:
+        original = target.read_text()
+        mode = target.stat().st_mode & 0o777
+    except OSError as error:
+        log(f"cannot read {config}: {error.strerror or error}")
+        return 1
+
+    updated, changed, preserved_custom = update_umbriel_config(original)
+    try:
+        tomllib.loads(updated)
+    except tomllib.TOMLDecodeError as error:
+        log(f"not updating {target}: resulting TOML is invalid: {error}")
+        return 1
+
+    if changed:
+        try:
+            write_text_atomic(target, updated, mode)
+        except OSError as error:
+            log(f"cannot write {target}: {error.strerror or error}")
+            return 1
+        log(f"updated power key binding in {target}")
+    elif preserved_custom:
+        log(f"kept custom XF86PowerOff binding in {target}")
+    else:
+        log(f"power key binding already configured in {target}")
+    return 0
 
 
 def cmd_check_session(_args):
@@ -706,11 +862,14 @@ def cmd_run(args):
 
 def main():
     parser = argparse.ArgumentParser(prog="erhai-umbriel", description=__doc__)
-    parser.add_argument("--version", action="version", version="erhai-umbriel 0.2.0")
+    parser.add_argument("--version", action="version", version="erhai-umbriel 0.3.0")
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     check = subparsers.add_parser("check-session", help="exit 0 only in an active Umbriel session")
     check.set_defaults(func=cmd_check_session)
+
+    setup = subparsers.add_parser("setup", help="add the power-key binding to the Umbriel user config")
+    setup.set_defaults(func=cmd_setup)
 
     status = subparsers.add_parser("status", help="show lid, output and guarded input state")
     status.set_defaults(func=cmd_status)

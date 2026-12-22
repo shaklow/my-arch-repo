@@ -8,6 +8,7 @@ PartOf=umbriel.service
 [Service]
 Type=simple
 ExecCondition=/usr/bin/erhai-umbriel check-session
+ExecStartPre=/usr/bin/erhai-umbriel setup
 ExecStart=/usr/bin/erhai-umbriel run
 Restart=on-failure
 RestartSec=2

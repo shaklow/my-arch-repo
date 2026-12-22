@@ -1,0 +1,56 @@
+# Update the Umbriel user config for users installing or upgrading this package.
+_erhai_umbriel_setup_users() {
+  local requested="${SUDO_USER:-}"
+  local user uid home config
+  local users=()
+
+  if [ -n "$requested" ] && [ "$requested" != "root" ] && id "$requested" >/dev/null 2>&1; then
+    users=("$requested")
+  else
+    for home in /home/*; do
+      [ -d "$home" ] || continue
+      user="${home##*/}"
+      id "$user" >/dev/null 2>&1 || continue
+      if [ -f "$home/.config/umbriel/config.toml" ]; then
+        users+=("$user")
+      fi
+    done
+  fi
+
+  for user in "${users[@]}"; do
+    uid="$(id -u "$user" 2>/dev/null)" || continue
+    home="$(getent passwd "$user" | cut -d: -f6)"
+    [ -n "$home" ] && [ -d "$home" ] || continue
+
+    runuser -u "$user" -- env HOME="$home" \
+      /usr/bin/erhai-umbriel setup >/dev/null 2>&1 || true
+
+    if [ -S "/run/user/$uid/bus" ]; then
+      runuser -u "$user" -- env HOME="$home" \
+        XDG_RUNTIME_DIR="/run/user/$uid" \
+        DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" \
+        systemctl --user daemon-reload >/dev/null 2>&1 || true
+      if runuser -u "$user" -- env HOME="$home" \
+        XDG_RUNTIME_DIR="/run/user/$uid" \
+        DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" \
+        systemctl --user is-active --quiet umbriel.service; then
+        runuser -u "$user" -- env HOME="$home" \
+          XDG_RUNTIME_DIR="/run/user/$uid" \
+          DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" \
+          systemctl --user try-restart erhai-umbriel.service >/dev/null 2>&1 || true
+        runuser -u "$user" -- env HOME="$home" \
+          XDG_RUNTIME_DIR="/run/user/$uid" \
+          DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" \
+          systemctl --user start erhai-umbriel.service >/dev/null 2>&1 || true
+      fi
+    fi
+  done
+}
+
+post_install() {
+  _erhai_umbriel_setup_users
+}
+
+post_upgrade() {
+  _erhai_umbriel_setup_users
+}
