@@ -37,6 +37,8 @@ jobs:
       - run: pacman -Syu --noconfirm --needed python git gnupg curl
       - name: Test version, CI-proof, signature, scope, retry and mirroring contracts
         run: BGPICKER_TEST_NATIVE=1 python -m unittest discover -s tests -v
+      - name: Real repo-add and GPG smoke using a disposable key (never published)
+        run: python packaging/bgpicker/signer_smoke.py
       - if: github.event_name == 'pull_request'
         name: Read-only preflight against both real production indexes
         run: python packaging/bgpicker/instant.py prepare

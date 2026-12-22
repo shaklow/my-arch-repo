@@ -66,8 +66,9 @@ def manifest(arch):
 
 def keyring(path):
     path.mkdir(mode=0o700)
-    # Binary OpenPGP public keyring; read-only verification needs no private-key agent.
-    shutil.copyfile(ROOT / "myarchrepo.gpg", path/"pubring.gpg")
+    # Convert the checked-in armored public key; no secret-key agent is needed.
+    subprocess.run(["gpg","--batch","--homedir",path,"--dearmor","--output",path/"pubring.gpg",
+                    ROOT/"myarchrepo.gpg"],check=True,env=public_env())
 
 
 def untouched(packages):
