@@ -182,7 +182,7 @@ sudo erhai-boot verify
 
 ### Erhai 显示测试内核
 
-测试源提供独立的 `linux-erhai-testing` 和配套头文件。版本 `1:7.3.7-9` 测试双 DSI 共享控制器刷新，停用上一版 GPU 升频实验。仅供已验证正式版 Ubuntu 快充方案的 C.34 QBG 设备。保留正式内核和默认启动项，按[测试说明](https://github.com/shaklow/arch-erhai/blob/arch-erhai-unixnu/docs/gpu-trial.md)操作。请将测试源放在正式源之后。
+测试源提供独立的 `linux-erhai-testing` 和配套头文件。版本 `1:7.3.7-10` 基于正式版 `1:7.3.7-9`，同步电池初始化和温度修复。双 DSI 视频模式下，主接口调用共享控制器刷新回调后才跳过从接口重复写入。GPU 调频策略与正式版一致。仅供已验证正式版 Ubuntu 快充方案的 C.34 QBG 设备。保留正式内核和默认启动项，按[测试说明](https://github.com/shaklow/arch-erhai/blob/arch-erhai-unixnu/docs/gpu-trial.md)操作。请将测试源放在正式源之后。
 
 ### Erhai Mesa 正式版
 
