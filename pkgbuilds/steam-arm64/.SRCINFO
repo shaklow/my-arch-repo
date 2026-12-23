@@ -1,7 +1,7 @@
 pkgbase = steam-arm64
 	pkgdesc = Valve Steam public-beta launcher and bootstrap for Linux ARM64
 	pkgver = 1796769581
-	pkgrel = 5
+	pkgrel = 6
 	url = https://store.steampowered.com/about/
 	arch = aarch64
 	license = LicenseRef-steam-subscriber-agreement
