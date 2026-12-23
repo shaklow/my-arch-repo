@@ -1,6 +1,6 @@
 pkgname=erhai-firmware
 pkgver=157
-pkgrel=1
+pkgrel=2
 pkgdesc='Denial Mobile Erhai boot firmware and device-local DSP loader for UniXNU'
 arch=('aarch64')
 url='https://github.com/denialwm/phonewave/tree/8ad05d07263b6338f8b6d995c986e9bc5171655b/devices/erhai'
@@ -21,9 +21,9 @@ sha256sums=(
   '20c003dafcba45efcf7dd7749a7cb856de6b9f742f2a354706e8d0490dc0d598'
   '671cced5f50006e3cc0b0bbd0c7130a17e2541878a622bae06140a676c04ac84'
   '86ae4417501ec9fec737ce88c5fb2fce1618143ce45dea585750b9e1b8e92ba9'
-  '43f9064b3e140c4e87f0fdfd6cdc0b851dd2410264696e7577058a5d11a3e64b'
+  '35a8c769c8807a07aaad7475dabfa947b970a89f875b018bde4e3be7ace22dfc'
   'b6de2a9a4b8fdeedca0eac756e889522620de0bf96cecc4b105919b76965d38e'
-  'ceff07299f981c1f478d3daaaa02b8f04426fd2a567c933cba85e1bd8015f1b0'
+  '391f296a553770b61f06243695eea6c889738492a71eba9a2eeb58be29e8b04d'
   'de38824a0181bae14ed32afcc912539ad3ab31d59b52668b54002f9a815957bc'
 )
 package() {

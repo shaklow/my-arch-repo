@@ -40,3 +40,24 @@ done
 sha256sum --quiet -c /usr/share/erhai-firmware/stock-firmware.sha256 ||
     echo 'Local DSP build differs from Denial reference, retaining the complete device set' >&2
 modprobe qcom_q6v5_pas
+
+# On OPD2413 C.34, SPMI arbiter restricts pmih0108 gpio16 (0x74c battery-connector)
+# to ADSP. Wait for ADSP charger_pd to answer PMIC GLINK queries before probing
+# thermal_generic_adc so batt-thermal does not read ~32 C artificially hot.
+charger_ready=false
+deadline=$((SECONDS + 15))
+while (( SECONDS < deadline )); do
+    if [[ -r /sys/class/power_supply/qcom-battmgr-bat/voltage_now ]]; then
+        voltage=$(cat /sys/class/power_supply/qcom-battmgr-bat/voltage_now 2>/dev/null || true)
+        if [[ $voltage =~ ^[1-9][0-9]*$ ]]; then
+            charger_ready=true
+            break
+        fi
+    fi
+    sleep 0.5
+done
+if $charger_ready; then
+    modprobe thermal_generic_adc
+else
+    echo 'ADSP charger_pd not ready within 15s; leaving thermal_generic_adc unloaded to avoid biased batt-thermal shutdown' >&2
+fi
