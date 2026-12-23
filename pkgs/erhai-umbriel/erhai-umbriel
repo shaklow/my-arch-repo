@@ -12,8 +12,10 @@ It refuses to run unless the current session is Umbriel.
 While running in the session the guard also grabs the power key and handles it
 directly, so short press toggles display power (locking and turning it off
 when lit, waking it while locked when dark) and a 0.6 second hold opens the
-Noctalia session power menu. The power-key subcommand remains as a keybind
-fallback when the guard service is not running.
+Noctalia session power menu. It also processes the volume-down key on the
+shared gpio-keys device (which Umbriel is configured to ignore) so volume
+keys do not wake the panel while the lid is closed. The power-key subcommand
+remains as a keybind fallback when the guard service is not running.
 """
 import argparse
 import errno
@@ -37,6 +39,7 @@ EVIOCGSW = 0x8008451b           # EVIOCGSW(sizeof(unsigned long)) on 64-bit
 EV_SW = 5
 SW_LID = 0
 EV_KEY = 1
+KEY_VOLUMEDOWN = 114
 KEY_POWER = 116
 BTN_TOUCH = 330
 SYN_DROPPED = 3
@@ -232,7 +235,7 @@ def is_builtin_input(node):
         phys = (directory / "phys").read_text().strip()
     except OSError:
         phys = ""
-    if phys.startswith(("pogo/", "input/")):
+    if phys.startswith(("pogo/", "input/", "pmic_")):
         return True
     real = os.path.realpath(directory)
     return "/spi_master/" in real or "/pogo/" in real
@@ -259,7 +262,7 @@ def scan_grabbable_inputs():
         directory = Path("/sys/class/input") / name / "device"
         device = device_name(node)
         folded = device.lower()
-        if any(word in folded for word in ("pwrkey", "resin", "power button", "jack")):
+        if any(word in folded for word in ("pwrkey", "power button", "jack")):
             continue
         if has_switch_capability(directory / "capabilities/sw"):
             continue
@@ -365,23 +368,26 @@ def read_lid_events(fd):
     try:
         data = os.read(fd, EVENT_SIZE * 64)
     except BlockingIOError:
-        return None
+        return None, []
     except OSError as error:
         if error.errno in (errno.EAGAIN, errno.EINTR):
-            return None
+            return None, []
         raise
     if not data:
         raise OSError(errno.ENODEV, "lid device closed")
     state = None
+    key_events = []
     for offset in range(0, len(data) - len(data) % EVENT_SIZE, EVENT_SIZE):
         _, _, event_type, code, value = INPUT_EVENT.unpack_from(data, offset)
         if event_type == EV_SW and code == SW_LID:
             state = bool(value)
+        elif event_type == EV_KEY and code == KEY_VOLUMEDOWN and value in (0, 1):
+            key_events.append(bool(value))
         elif event_type == 0 and code == SYN_DROPPED:
             resynced = read_lid_state(fd)
             if resynced is not None:
                 state = resynced
-    return state
+    return state, key_events
 
 
 def find_power_key_device():
@@ -416,6 +422,11 @@ POWER_KEY_BINDING = (
     '"XF86PowerOff" = { action = \'spawn erhai-umbriel power-key press\', '
     "release = 'spawn erhai-umbriel power-key release', repeat = false }"
 )
+INPUT_DEVICE_COMMENT = (
+    "# gpio-keys 同时承载键盘盖开关和音量下键；音量下键由 erhai-umbriel 直接处理，"
+    "避免合盖时唤醒屏幕。"
+)
+INPUT_DEVICE_BLOCK = '[[input.device]]\nname = "gpio-keys"\nenabled = false\n'
 POWER_KEY_HOLD_SECONDS = float(os.environ.get("ERHAI_UMBRIEL_POWER_HOLD_SECONDS", "0.6"))
 POWER_KEY_SHORT_COMMAND = os.environ.get(
     "ERHAI_UMBRIEL_POWER_SHORT",
@@ -425,6 +436,8 @@ POWER_KEY_LONG_COMMAND = os.environ.get(
     "ERHAI_UMBRIEL_POWER_LONG",
     "noctalia msg panel-open session",
 )
+VOLUME_REPEAT_DELAY = 0.6
+VOLUME_REPEAT_INTERVAL = 0.04
 
 
 def power_key_paths():
@@ -590,6 +603,64 @@ def umbriel_config_path():
     return Path.home() / ".config" / "umbriel" / "config.toml"
 
 
+def read_volume_down_command():
+    override = os.environ.get("ERHAI_UMBRIEL_VOLUME_DOWN_COMMAND")
+    if override:
+        return override
+    try:
+        document = tomllib.loads(umbriel_config_path().read_text())
+        keybinds = document.get("keybinds")
+        entry = keybinds.get("XF86AudioLowerVolume") if isinstance(keybinds, dict) else None
+        action = entry.get("action") if isinstance(entry, dict) else entry
+        if isinstance(action, str) and action.startswith("spawn "):
+            command = action[len("spawn "):].strip()
+            if command:
+                return command
+    except (OSError, tomllib.TOMLDecodeError):
+        pass
+    return "wpctl set-volume @DEFAULT_AUDIO_SINK@ 0.1-"
+
+
+def ensure_gpio_keys_disabled(text):
+    """Ensure libinput ignores gpio-keys in Umbriel; return (text, changed)."""
+    lines = text.splitlines(keepends=True)
+    header_re = re.compile(r"^\s*\[\[\s*input\.device\s*\]\]\s*(?:#.*)?$")
+    name_re = re.compile(r"""^\s*name\s*=\s*(?P<q>["'])gpio-keys(?P=q)\s*(?:#.*)?$""")
+    enabled_re = re.compile(r"^(\s*)enabled\s*=")
+    index = 0
+    while index < len(lines):
+        if header_re.match(lines[index]):
+            start = index
+            end = index + 1
+            while end < len(lines) and not re.match(r"^\s*\[", lines[end]):
+                end += 1
+            if any(name_re.match(line) for line in lines[start:end]):
+                for position in range(start, end):
+                    match = enabled_re.match(lines[position])
+                    if match:
+                        if re.match(r"^\s*enabled\s*=\s*false\s*(?:#.*)?$", lines[position]):
+                            return text, False
+                        newline = "\n" if lines[position].endswith("\n") else ""
+                        lines[position] = f"{match.group(1)}enabled = false{newline}"
+                        return "".join(lines), True
+                for position in range(start, end):
+                    if name_re.match(lines[position]):
+                        if not lines[position].endswith("\n"):
+                            lines[position] += "\n"
+                        lines.insert(position + 1, "enabled = false\n")
+                        return "".join(lines), True
+            index = end
+        else:
+            index += 1
+    if lines and not lines[-1].endswith("\n"):
+        lines[-1] += "\n"
+    if lines and lines[-1].strip():
+        lines.append("\n")
+    lines.append(INPUT_DEVICE_COMMENT + "\n")
+    lines.append(INPUT_DEVICE_BLOCK)
+    return "".join(lines), True
+
+
 def update_umbriel_config(text):
     """Return (updated_text, changed, preserved_custom_binding)."""
     lines = text.splitlines(keepends=True)
@@ -680,7 +751,10 @@ def update_umbriel_config(text):
             kept.extend(insertion)
         changed = True
 
-    return "".join(kept), changed, preserved_custom
+    updated = "".join(kept)
+    updated, device_changed = ensure_gpio_keys_disabled(updated)
+    changed = changed or device_changed
+    return updated, changed, preserved_custom
 
 
 def write_text_atomic(path, text, mode):
@@ -721,11 +795,11 @@ def cmd_setup(_args):
         except OSError as error:
             log(f"cannot write {target}: {error.strerror or error}")
             return 1
-        log(f"updated power key binding in {target}")
+        log(f"updated erhai-umbriel config in {target}")
     elif preserved_custom:
         log(f"kept custom XF86PowerOff binding in {target}")
     else:
-        log(f"power key binding already configured in {target}")
+        log(f"erhai-umbriel config already up to date in {target}")
     return 0
 
 
@@ -811,6 +885,9 @@ def cmd_run(args):
     power_long_deadline = None
     power_long_fired = False
     power_wake_only = False
+    volume_down_pressed = False
+    volume_down_repeat_deadline = None
+    volume_down_command = read_volume_down_command()
 
     def apply_close():
         nonlocal applied, blanked, pending_deadline
@@ -877,6 +954,7 @@ def cmd_run(args):
             return
         lid_closed = new_closed
         if new_closed:
+            release_volume_down()
             guard_for_lid_close()
             log(f"lid closed; display off in {delay:.2f}s")
             pending_deadline = time.monotonic() + delay
@@ -897,9 +975,36 @@ def cmd_run(args):
             if output["enabled"] and not output.get("powered", False)
         ]
         if names and set_dpms("dpms-on", names):
-            log(f"power key wake: display on: {', '.join(names)}")
+            log(f"display wake: {', '.join(names)}")
             return True
         return False
+
+    def release_volume_down():
+        nonlocal volume_down_pressed, volume_down_repeat_deadline
+        volume_down_pressed = False
+        volume_down_repeat_deadline = None
+
+    def press_volume_down():
+        nonlocal volume_down_pressed, volume_down_repeat_deadline
+        if volume_down_pressed:
+            return
+        volume_down_pressed = True
+        if args.dry_run:
+            log("dry-run: volume down")
+            return
+        volume_down_repeat_deadline = time.monotonic() + VOLUME_REPEAT_DELAY
+        if not display_is_lit():
+            wake_display()
+        spawn_detached(volume_down_command)
+
+    def handle_volume_down(pressed):
+        if lid_closed:
+            release_volume_down()
+            return
+        if pressed:
+            press_volume_down()
+        else:
+            release_volume_down()
 
     def fire_power_long_press():
         nonlocal power_long_fired, power_long_deadline
@@ -1025,6 +1130,15 @@ def cmd_run(args):
                 and now >= power_long_deadline
             ):
                 fire_power_long_press()
+            if (
+                volume_down_pressed
+                and not lid_closed
+                and not args.dry_run
+                and volume_down_repeat_deadline is not None
+                and now >= volume_down_repeat_deadline
+            ):
+                spawn_detached(volume_down_command)
+                volume_down_repeat_deadline = now + VOLUME_REPEAT_INTERVAL
             if applied and lid_closed and not args.no_grab and not args.dry_run and now - last_scan >= 1.0:
                 # Follow hotplug and DPMS changes while the lid stays closed:
                 # an external display turns clamshell mode on or off.
@@ -1036,6 +1150,8 @@ def cmd_run(args):
                 timeout = max(0.0, min(timeout, pending_deadline - time.monotonic()))
             if power_pressed and not power_long_fired and power_long_deadline is not None:
                 timeout = max(0.0, min(timeout, power_long_deadline - time.monotonic()))
+            if volume_down_pressed and volume_down_repeat_deadline is not None:
+                timeout = max(0.0, min(timeout, volume_down_repeat_deadline - time.monotonic()))
             fds = [fd for fd in (lid_fd, power_fd) if fd is not None]
             if fds:
                 try:
@@ -1044,11 +1160,15 @@ def cmd_run(args):
                     readable = []
                 if lid_fd is not None and lid_fd in readable:
                     try:
-                        state = read_lid_events(lid_fd)
-                        if state is not None:
+                        state, key_events = read_lid_events(lid_fd)
+                        if state is not None and state != lid_closed:
                             transition(state)
+                        elif key_events:
+                            for pressed in key_events:
+                                handle_volume_down(pressed)
                     except OSError as error:
                         log(f"lid device lost: {error.strerror or error}")
+                        release_volume_down()
                         try:
                             os.close(lid_fd)
                         except OSError:
@@ -1104,7 +1224,7 @@ def cmd_run(args):
 
 def main():
     parser = argparse.ArgumentParser(prog="erhai-umbriel", description=__doc__)
-    parser.add_argument("--version", action="version", version="erhai-umbriel 0.4.3")
+    parser.add_argument("--version", action="version", version="erhai-umbriel 0.4.4")
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     check = subparsers.add_parser("check-session", help="exit 0 only in an active Umbriel session")
