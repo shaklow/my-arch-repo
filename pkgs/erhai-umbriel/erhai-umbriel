@@ -38,6 +38,7 @@ EV_SW = 5
 SW_LID = 0
 EV_KEY = 1
 KEY_POWER = 116
+BTN_TOUCH = 330
 SYN_DROPPED = 3
 INPUT_EVENT = struct.Struct('<qqHHi')  # input_event: timeval + type + code + value
 EVENT_SIZE = INPUT_EVENT.size
@@ -272,9 +273,45 @@ def scan_grabbable_inputs():
     return result
 
 
+def evdev_key_is_down(fd, code):
+    length = 96  # enough for KEY_MAX (0x2ff), including BTN_TOUCH
+    request = (2 << 30) | (length << 16) | (ord("E") << 8) | 0x18
+    buffer = bytearray(length)
+    try:
+        fcntl.ioctl(fd, request, buffer, True)
+    except OSError:
+        return None
+    return bool(buffer[code // 8] & (1 << (code % 8)))
+
+
+def find_touchscreen_device():
+    for node, name in scan_grabbable_inputs():
+        if "touchscreen" in name.lower():
+            return node
+    return None
+
+
 class InputGuard:
     def __init__(self):
         self.fds = {}
+
+    def wait_touch_release(self, timeout=0.15):
+        """Wait briefly for an active touchscreen contact to end before ungrab.
+
+        libinput does not see contacts while another client holds EVIOCGRAB.
+        Ungrabbing with a contact still active can leave libinput tracking a
+        touch slot that never receives its release.
+        """
+        node = find_touchscreen_device()
+        if node is None or node not in self.fds:
+            return
+        fd = self.fds[node]
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            down = evdev_key_is_down(fd, BTN_TOUCH)
+            if not down:
+                return
+            time.sleep(0.01)
 
     def _release(self, node, fd):
         try:
@@ -814,6 +851,7 @@ def cmd_run(args):
         if args.dry_run:
             log(f"dry-run: would release inputs and turn on {', '.join(blanked) or 'no outputs'}")
         else:
+            guard.wait_touch_release()
             guard.release_all()
             if blanked:
                 if set_dpms("dpms-on", blanked):
@@ -823,12 +861,23 @@ def cmd_run(args):
         applied = False
         blanked = []
 
+    def guard_for_lid_close():
+        if args.dry_run or args.no_grab:
+            return
+        outputs = select_outputs(args.output)
+        clamshell = has_powered_external_output(excluded=outputs)
+        # Grab before the cover can produce phantom touches; otherwise
+        # libinput can retain a touch slot that never receives its release.
+        guard.sync(builtin_only=clamshell)
+        log(f"lid closed; guarding {'built-in' if clamshell else 'all'} inputs immediately")
+
     def transition(new_closed):
         nonlocal lid_closed, pending_deadline
         if new_closed == lid_closed:
             return
         lid_closed = new_closed
         if new_closed:
+            guard_for_lid_close()
             log(f"lid closed; display off in {delay:.2f}s")
             pending_deadline = time.monotonic() + delay
         else:
@@ -936,6 +985,7 @@ def cmd_run(args):
                             lid_closed = state
                             log(f"lid device {path} ({device_name(path)}), initially {'closed' if state else 'open'}")
                             if state:
+                                guard_for_lid_close()
                                 pending_deadline = now + delay
                         elif state != lid_closed:
                             transition(state)
@@ -1054,7 +1104,7 @@ def cmd_run(args):
 
 def main():
     parser = argparse.ArgumentParser(prog="erhai-umbriel", description=__doc__)
-    parser.add_argument("--version", action="version", version="erhai-umbriel 0.4.2")
+    parser.add_argument("--version", action="version", version="erhai-umbriel 0.4.3")
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     check = subparsers.add_parser("check-session", help="exit 0 only in an active Umbriel session")

@@ -70,7 +70,7 @@ wayland-fps --help
 
 ### Erhai Umbriel 盖板守护
 
-[erhai-umbriel](pkgs/erhai-umbriel/PKGBUILD) 提供用户态 `erhai-umbriel`，用于 Arch Erhai 上配合 Umbriel 处理键盘盖和输入唤醒：合盖后在 logind 完成锁屏时通过 `umbriel msg dpms-off` 关闭内置屏幕，并抓住触摸屏、手写笔、键盘盖、触控板等输入设备，防止合盖期间被误触唤醒；开盖时释放输入并重新点亮屏幕，不会自动解锁。
+[erhai-umbriel](pkgs/erhai-umbriel/PKGBUILD) 提供用户态 `erhai-umbriel`，用于 Arch Erhai 上配合 Umbriel 处理键盘盖和输入唤醒：合盖瞬间立即抓住内置触摸屏、手写笔、键盘盖、触控板等输入设备，防止盖板触点送入 libinput 或误唤醒，随后在 logind 完成锁屏时通过 `umbriel msg dpms-off` 关闭内置屏幕；开盖时等待触摸结束再释放输入并重新点亮屏幕，不会自动解锁。
 
 外接显示器保持点亮并进入蛤壳模式：合盖只关闭 `DSI-`/`eDP-`/`LVDS-` 内置面板，不会回退去关闭外接屏；只要仍有外接显示器点亮，就只抓住内置触摸屏、手写笔和 Pogo 键盘/触控板，外接键盘鼠标仍可正常使用。合盖期间会跟随输出热插拔与 DPMS 变化切换保护范围；没有外接显示器点亮时则抓住全部交互输入防止误唤醒。用户需属于 `input` 组（Erhai 默认用户已加入），`umbriel` 需处于运行状态。
 
@@ -101,7 +101,7 @@ erhai-umbriel status
 
 [erhai-denial-lid](pkgs/erhai-denial-lid/PKGBUILD) 提供用户态 `erhai-denial-lid`，用于解决 Denial 合盖后屏幕整夜不灭的问题：键盘盖合上时会持续压住内置触摸屏和 Pogo 键盘，Denial 把这些触点当作持续用户活动，导致空闲 DPMS 超时永远不触发；同时 libinput 会把由 platform 总线标记为内置键盘的 Pogo 键盘与盖子开关配对，合盖时的按键事件会伪造一次开盖。
 
-安装后合盖会立即抓住内置触摸屏、手写笔、手势、Pogo 键盘和触控板，阻止盖板触点与按键继续送到 Denial/libinput；开盖时释放。盖子开关、电源键和外接输入设备不受影响，锁屏仍由 systemd-logind 负责；随后由 Denial 自己的空闲熄屏超时（当前配置 300 秒，可在设置中调短至最低 30 秒）关闭内置屏幕。附带 `/usr/share/libinput/99-erhai-pogo-keyboard.quirks`，将 `OnePlus Pad 3 Keyboard` 标记为外接键盘，避免 libinput 伪造开盖事件；代价是 Pogo 键盘与触控板的禁用触摸板打字（DWT）配对可能失效，需要重启 Denial 会话后生效。
+安装后合盖瞬间会立即抓住内置触摸屏、手写笔、手势、Pogo 键盘和触控板，阻止盖板触点与按键继续送到 Denial/libinput；开盖时释放。盖子开关、电源键和外接输入设备不受影响，锁屏仍由 systemd-logind 负责；随后由 Denial 自己的空闲熄屏超时（当前配置 300 秒，可在设置中调短至最低 30 秒）关闭内置屏幕。附带 `/usr/share/libinput/99-erhai-pogo-keyboard.quirks`，将 `OnePlus Pad 3 Keyboard` 标记为外接键盘，避免 libinput 伪造开盖事件；代价是 Pogo 键盘与触控板的禁用触摸板打字（DWT）配对可能失效，需要重启 Denial 会话后生效。
 
 安装并启用（用户服务按 `WantedBy=denial-session.target` 仅在 Denial 会话启动，`ExecCondition=erhai-denial-lid check-session` 还会核对 `XDG_CURRENT_DESKTOP`，Umbriel 等其他会话会被跳过；用户需属于 `input` 组）：
 
