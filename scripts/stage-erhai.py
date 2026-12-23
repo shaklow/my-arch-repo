@@ -36,7 +36,7 @@ def github_json(path):
     ))
 
 
-def release_inputs(groups):
+def release_inputs(groups, channel=None):
     releases = {}
     for page in range(1, 100):
         entries = github_json(f"releases?per_page=100&page={page}")
@@ -46,8 +46,19 @@ def release_inputs(groups):
             if not match or release["draft"] or not release["prerelease"]:
                 continue
             unixnu, group, run, attempt = match.groups()
+            if group not in groups:
+                continue
+            if group == "kernel" and channel in ("main", "testing"):
+                try:
+                    pkg_names = json.loads(release["body"]).get("packages", [])
+                except (TypeError, ValueError):
+                    pkg_names = []
+                has_testing = any(p.startswith("linux-erhai-testing-") for p in pkg_names)
+                has_main = any(not p.startswith("linux-erhai-testing-") for p in pkg_names)
+                if (channel == "testing" and not has_testing) or (channel == "main" and not has_main):
+                    continue
             order = (bool(unixnu), int(run), int(attempt))
-            if group in groups and (group not in releases or order > releases[group][0]):
+            if group not in releases or order > releases[group][0]:
                 releases[group] = (order, release)
         if len(entries) < 100:
             break
@@ -114,6 +125,12 @@ def package_set(group, artifact):
         # A single verified input may contain both series. Verify the entire
         # archive before publishing both current series in the main database.
         if artifact.get("unixnu"):
+            if names == {"linux-erhai-testing", "linux-erhai-testing-headers"}:
+                if artifact.get("container") or (
+                    packages["linux-erhai-testing"][1] != packages["linux-erhai-testing-headers"][1]
+                ):
+                    raise ValueError("Invalid kernel/header pair")
+                return packages
             for series in ({"linux-erhai"}, {"linux-erhai", "linux-erhai-lts"},
                            {"linux-erhai", "linux-erhai-testing"},
                            {"linux-erhai", "linux-erhai-lts", "linux-erhai-testing"}):
@@ -249,7 +266,7 @@ def main():
     groups = {artifact["group"] for artifact in artifacts} | {"kernel"}
     if args.channel == "main":
         groups.add("mesa")
-    automatic_inputs = release_inputs(groups)
+    automatic_inputs = release_inputs(groups, channel=args.channel)
     if args.channel == "main" and "mesa" in automatic_inputs:
         stage_packages("mesa", automatic_inputs["mesa"], indexed, assets,
                        args.database.parent, args.channel)

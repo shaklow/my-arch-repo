@@ -94,3 +94,77 @@ class SeriesTests(unittest.TestCase):
                                 for p in artifact["packages"]]
         with self.assertRaises(ValueError):
             stage("kernel", artifact, "testing")
+
+    def test_testing_only_archive(self):
+        artifact = self.archive(self.testing)
+        self.assertEqual(set(stage("kernel", artifact, "testing")), self.testing)
+        self.assertEqual(stage("kernel", artifact, "main"), {})
+        for invalid in (
+            {"linux-erhai-testing"},
+            self.testing | {"erhai-boot", "erhai-boot-switch"},
+        ):
+            with self.assertRaises(ValueError):
+                stage("kernel", self.archive(invalid), "testing")
+        bad = self.archive(self.testing)
+        bad["packages"] = [p.replace("testing-headers-1_epoch", "testing-headers-2_epoch")
+                           for p in bad["packages"]]
+        with self.assertRaises(ValueError):
+            stage("kernel", bad, "testing")
+
+    def test_release_inputs_channel_isolation(self):
+        import json
+        from unittest.mock import patch
+
+        mod = runpy.run_path(str(scripts / "stage-erhai.py"))
+        sha = "a" * 40
+        digest = "sha256:" + "b" * 64
+        releases = [
+            {
+                "tag_name": "erhai-unixnu-packages-kernel-200-1",
+                "draft": False,
+                "prerelease": True,
+                "body": json.dumps({
+                    "revision": sha,
+                    "build_run": 200,
+                    "packages": [
+                        "linux-erhai-testing-1_epoch_7.3.10-2-aarch64.pkg.tar.xz",
+                        "linux-erhai-testing-headers-1_epoch_7.3.10-2-aarch64.pkg.tar.xz",
+                    ],
+                }),
+                "assets": [{"name": "packages.zip", "state": "uploaded", "digest": digest}],
+            },
+            {
+                "tag_name": "erhai-unixnu-packages-kernel-150-1",
+                "draft": False,
+                "prerelease": True,
+                "body": json.dumps({
+                    "revision": sha,
+                    "build_run": 150,
+                    "packages": [
+                        "linux-erhai-1_epoch_7.3.10-1-aarch64.pkg.tar.xz",
+                        "linux-erhai-headers-1_epoch_7.3.10-1-aarch64.pkg.tar.xz",
+                        "erhai-boot-1-1-aarch64.pkg.tar.xz",
+                        "erhai-boot-switch-1-1-aarch64.pkg.tar.xz",
+                    ],
+                }),
+                "assets": [{"name": "packages.zip", "state": "uploaded", "digest": digest}],
+            },
+        ]
+
+        def fake_github(path):
+            if path.startswith("releases?"):
+                return releases
+            return {
+                "head_sha": sha,
+                "head_branch": "arch-erhai-unixnu",
+                "conclusion": "success",
+                "head_repository": {"full_name": "shaklow/arch-erhai"},
+                "event": "push",
+                "path": ".github/workflows/build-kernel.yml",
+            }
+
+        with patch.dict(mod["release_inputs"].__globals__, {"github_json": fake_github}):
+            main_inputs = mod["release_inputs"]({"kernel"}, channel="main")
+            testing_inputs = mod["release_inputs"]({"kernel"}, channel="testing")
+        self.assertEqual(main_inputs["kernel"]["label"], "erhai-unixnu-packages-kernel-150-1")
+        self.assertEqual(testing_inputs["kernel"]["label"], "erhai-unixnu-packages-kernel-200-1")
