@@ -15,6 +15,7 @@ NAME = 'phonewave-image-erhai'
 RECIPE = Path(__file__).resolve().parents[1] / 'packaging' / NAME
 BASE = 'https://packages.denialwm.org/phone/aarch64/'
 KEY = 'AE4108FA5E91E26BE0EE331E0F5B3AD16E023091'
+OPTIONAL_APPS = {'denial-app-files', 'vector5', 'denial-app-browser'}
 GRAPHICS = {'mesa-denial': 'mesa', 'vulkan-freedreno-denial': 'vulkan-freedreno',
             'vulkan-mesa-implicit-layers-denial': 'vulkan-mesa-implicit-layers',
             'vulkan-panfrost-denial': None}
@@ -27,6 +28,8 @@ def transform(deps):
     for dep in deps:
         if not re.fullmatch(r'[a-z0-9@_+.-]+(?:[<>=]+[A-Za-z0-9.+_:-]+)?', dep):
             raise ValueError(f'invalid dependency: {dep}')
+        if re.split(r'[<>=]', dep, maxsplit=1)[0] in OPTIONAL_APPS:
+            continue
         if dep not in GRAPHICS and re.search('mesa|vulkan|freedreno|panfrost|turnip|phonewave-image', dep):
             raise ValueError(f'unreviewed graphics or recursive dependency: {dep}')
         if name := GRAPHICS.get(dep, dep):
