@@ -77,7 +77,7 @@ wayland-fps --help
 安装后会自动完成配置：
 
 - 包内附带 `/usr/lib/systemd/user/umbriel.service.wants/erhai-umbriel.service`，由 Umbriel 会话自动拉起用户服务，无需手动 `enable`；单元内 `ExecCondition=erhai-umbriel check-session` 仍会核对 `XDG_CURRENT_DESKTOP`、Umbriel socket 与 IPC，Denial 等其他会话会被跳过。
-- 安装/升级脚本会以当前用户（`SUDO_USER`，或已存在 Umbriel 配置的 `/home` 用户）运行 `erhai-umbriel setup`：在 `~/.config/umbriel/config.toml` 中加入电源键短按/长按绑定，将承载盖子开关和音量下键的 `gpio-keys` 在 Umbriel/libinput 中禁用（`[[input.device]] name = "gpio-keys" enabled = false`，音量下键改由守护进程直接处理），并移除此前临时使用的 `[events]` `lid_close`/`lid_open` DPMS 钩子；已有自定义 `XF86PowerOff` 绑定会保留。锁屏仍由 systemd-logind 独立读取盖子开关完成。
+- 安装/升级脚本会以当前用户（`SUDO_USER`，或已存在 Umbriel 配置的 `/home` 用户）运行 `erhai-umbriel setup`：在 `~/.config/umbriel/config.toml` 中加入电源键短按/长按绑定，将承载盖子开关/音量下键的 `gpio-keys` 和承载音量上键的 `pmic_resin` 在 Umbriel/libinput 中禁用（`[[input.device]]` 中对应 `enabled = false`，音量键改由守护进程直接处理），并移除此前临时使用的 `[events]` `lid_close`/`lid_open` DPMS 钩子；已有自定义 `XF86PowerOff` 绑定会保留。锁屏仍由 systemd-logind 独立读取盖子开关完成。
 - 若安装时无法连接用户 systemd，下一次 Umbriel 会话启动时服务的 `ExecStartPre=erhai-umbriel setup` 也会补做配置；安装时若 Umbriel 正在运行，脚本会尝试重启服务使其立即加载新版本。
 
 ```sh
@@ -97,7 +97,7 @@ erhai-umbriel status
 
 阈值和动作可通过环境变量 `ERHAI_UMBRIEL_POWER_HOLD_SECONDS`、`ERHAI_UMBRIEL_POWER_SHORT`、`ERHAI_UMBRIEL_POWER_LONG` 覆盖。
 
-合盖期间音量键不会再点亮屏幕：音量上加键（`pmic_resin`）会和其他内置输入一起被 grab；音量下键与盖子开关共用 `gpio-keys`，守护进程直接读取原始事件，在合盖时忽略，开盖时按配置中的 `XF86AudioLowerVolume` spawn 命令执行并模拟按住连发（可用 `ERHAI_UMBRIEL_VOLUME_DOWN_COMMAND` 覆盖）。这也意味着守护进程运行时 Umbriel 自身的 `[events]` `lid_close`/`lid_open` 钩子不会收到 `gpio-keys` 事件（锁屏和显示开关仍由 logind 与 `erhai-umbriel` 处理）。
+合盖期间音量上/下键仍会正常调节音量，但不会点亮屏幕：守护进程直接读取 `pmic_resin`（音量上）和 `gpio-keys`（音量下）的原始事件，按 `~/.config/umbriel/config.toml` 中 `XF86AudioRaiseVolume`/`XF86AudioLowerVolume` 的 spawn 命令执行并模拟按住连发；合盖时只执行音量命令、不唤醒显示器，开盖时行为与普通音量键一致。命令可用 `ERHAI_UMBRIEL_VOLUME_UP_COMMAND`、`ERHAI_UMBRIEL_VOLUME_DOWN_COMMAND` 覆盖。由于这两个设备在 Umbriel/libinput 中被禁用，Umbriel 自身的 `[events]` `lid_close`/`lid_open` 钩子不会收到 `gpio-keys` 事件（锁屏仍由 logind 独立读取盖子开关，显示开关由 `erhai-umbriel` 处理）。
 
 ### Erhai Denial 盖板输入守卫
 
