@@ -1,6 +1,6 @@
 pkgname=steam-arm64
 pkgver=1796769581
-pkgrel=6
+pkgrel=7
 pkgdesc='Valve Steam public-beta launcher and bootstrap for Linux ARM64'
 arch=('aarch64')
 url='https://store.steampowered.com/about/'
@@ -21,7 +21,7 @@ _manifest=steam_client_publicbeta_linuxarm64
 _cdn=https://client-update.steamstatic.com
 source=('steam-arm64' 'steam-arm64.desktop' "$_manifest")
 sha256sums=('86de320af66b8cc6b3f303179bcae7e66f5a50f5472c9c38f47ca9521f6e108f'
-            'e587651e8e67ca003d3ee2417facd7230bb0a8515c952e965498e25924bb559d'
+            '5c92d07bb2980dd60bb82cce4321ee191ce0eda04f7832f12e46a546fe13a525'
             '80b165f40db60e02ff8f840b7121aeff5d3b02c4e518d5926efb2074d1b06758')
 
 # The manifest is versioned with this recipe. makepkg verifies each archive
@@ -49,6 +49,7 @@ check() {
   grep -E '(^|[/\\])steamrtarm64[/\\]+steam$' "$files"
   grep -E '(^|[/\\])steamrtarm64[/\\]+steamwebhelper$' "$files"
   grep -E '(^|[/\\])linuxarm64[/\\]+steamclient\.so$' "$files"
+  grep -Fx 'public/steam_tray_posix.png' "$files"
 }
 
 package() {
@@ -57,10 +58,17 @@ package() {
   install -Dm644 "$srcdir/$_manifest" "$pkgdir/usr/share/steam-arm64/$_manifest"
   # Valve stores versioned files without the SONAME links in the zip.
   # Keep only GTK 2 and GDK 2 on the client path, never the runtime's libc.
-  local archive lib soname dest spec src
+  local archive icons lib soname dest spec src
   local runtime
   runtime=$(awk -F'"' '$2 == "file" && $4 ~ /^runtime_steamrtarm64_linuxarm64[.]zip[.]/ {print $4}' "$srcdir/$_manifest")
   [[ $runtime =~ ^runtime_steamrtarm64_linuxarm64[.]zip[.][0-9a-f]{40}$ ]] || return 1
+  icons=$(awk -F'"' '$2 == "file" && $4 ~ /^resources_all[.]zip[.]/ {print $4}' "$srcdir/$_manifest")
+  [[ $icons =~ ^resources_all[.]zip[.][0-9a-f]{40}$ ]] || return 1
+  install -d "$pkgdir/usr/share/icons/hicolor/128x128/apps"
+  dest="$pkgdir/usr/share/icons/hicolor/128x128/apps/steam-arm64.png"
+  bsdtar -xOf "$srcdir/$icons" public/steam_tray_posix.png > "$dest"
+  [[ -s $dest ]] || return 1
+  chmod 644 "$dest"
   local platform=steamrtarm64/pv-runtime/steam-runtime-steamrt/steamrt3c_platform_3c.0.20261110.268876
   install -d "$pkgdir/usr/lib/steam-arm64"
   for lib in gtk gdk; do
