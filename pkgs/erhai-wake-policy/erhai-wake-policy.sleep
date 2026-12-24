@@ -1,0 +1,8 @@
+#!/usr/bin/sh
+# Sync built-in touch/Pogo wakeup flags with live SW_LID before and after sleep.
+case "${1:-}" in
+    pre|post)
+        /usr/bin/erhai-wake-policy sync || true
+        ;;
+esac
+exit 0
