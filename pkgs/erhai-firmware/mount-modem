@@ -1,0 +1,101 @@
+#!/usr/bin/bash
+set -euo pipefail
+
+initrd=false
+if [[ ${1-} == --initrd ]]; then
+    initrd=true
+fi
+
+compatible_ok=false
+if [[ -r /sys/firmware/devicetree/base/compatible ]]; then
+    while IFS= read -r -d '' compat || [[ -n $compat ]]; do
+        if [[ $compat == "oneplus,erhai" ]]; then
+            compatible_ok=true
+            break
+        fi
+    done < /sys/firmware/devicetree/base/compatible
+fi
+$compatible_ok || exit 1
+
+mountpoint=/run/erhai-modem
+if mountpoint -q "$mountpoint"; then
+    exit 0
+fi
+
+slot=_a
+pattern='androidboot\.slot_suffix[[:space:]]*=?[[:space:]]*"?(_[ab])'
+for file in /proc/bootconfig /proc/cmdline; do
+    if [[ -r $file && $(<"$file") =~ $pattern ]]; then
+        slot=${BASH_REMATCH[1]}
+        break
+    fi
+done
+
+explicit=false
+slot_file=/etc/erhai/android-slot
+if $initrd && [[ -f /sysroot/etc/erhai/android-slot ]]; then
+    slot_file=/sysroot/etc/erhai/android-slot
+fi
+if [[ -f $slot_file ]]; then
+    slot=$(<"$slot_file")
+    slot=${slot//[[:space:]]/}
+    explicit=true
+fi
+
+case $slot in
+    _a) other=_b ;;
+    _b) other=_a ;;
+    *) echo 'Expected _a or _b' >&2; exit 1 ;;
+esac
+
+find_part_dev() {
+    local name=$1 b line
+    if [[ -b /dev/disk/by-partlabel/$name ]]; then
+        printf '/dev/disk/by-partlabel/%s\n' "$name"
+        return 0
+    fi
+    for b in /sys/class/block/*; do
+        [[ -r $b/uevent ]] || continue
+        while IFS= read -r line || [[ -n $line ]]; do
+            if [[ $line == "PARTNAME=$name" ]]; then
+                if [[ -b /dev/${b##*/} ]]; then
+                    printf '/dev/%s\n' "${b##*/}"
+                    return 0
+                fi
+            fi
+        done < "$b/uevent"
+    done
+    return 1
+}
+
+try_mount_modem() {
+    local suffix dev
+    for suffix in "$slot" "$other"; do
+        if $explicit && [[ $suffix != "$slot" ]]; then break; fi
+        dev=$(find_part_dev "modem$suffix") || continue
+        mount -t vfat -o ro,nodev,nosuid,noexec,dmask=0077,fmask=0177 "$dev" "$mountpoint" || continue
+        if [[ -s $mountpoint/image/adsp.mdt && -s $mountpoint/image/adsp_dtb.mdt &&
+              -s $mountpoint/image/cdsp.mdt && -s $mountpoint/image/cdsp_dtb.mdt ]]; then
+            echo "Using modem$suffix ($dev)"
+            return 0
+        fi
+        umount "$mountpoint" || true
+    done
+    return 1
+}
+
+mkdir -p "$mountpoint"
+# Poll briefly only if the modem partition node is not yet present; avoid blocking on udevadm settle.
+deadline=$((SECONDS + 5))
+while true; do
+    if try_mount_modem; then
+        exit 0
+    fi
+    if (( SECONDS >= deadline )); then
+        break
+    fi
+    sleep 0.1
+done
+
+echo 'Missing modem DSP firmware' >&2
+exit 1

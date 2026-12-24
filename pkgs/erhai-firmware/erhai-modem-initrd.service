@@ -1,0 +1,15 @@
+[Unit]
+Description=Mount Erhai stock modem partition in initramfs
+DefaultDependencies=no
+ConditionPathExists=/etc/initrd-release
+ConditionPathExists=/sys/firmware/devicetree/base
+After=initrd-root-fs.target
+Before=initrd-switch-root.target
+Conflicts=shutdown.target
+Before=shutdown.target
+
+[Service]
+Type=oneshot
+ExecStart=-/usr/lib/erhai/firmware/mount-modem --initrd
+RemainAfterExit=yes
+TimeoutStartSec=8
