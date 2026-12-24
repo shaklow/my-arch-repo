@@ -1,0 +1,33 @@
+pkgname=erhai-wake-policy
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='Lid-aware wakeup policy for built-in touch and Pogo keyboard on OnePlus Pad 2 Pro'
+arch=('aarch64')
+url='https://github.com/shaklow/my-arch-repo'
+license=('0BSD')
+options=('!debug' '!strip')
+depends=('python' 'systemd')
+install=erhai-wake-policy.install
+source=('erhai-wake-policy' 'erhai-wake-policy.service' 'erhai-wake-policy.sleep' 'LICENSE')
+sha256sums=(
+  'f7eecd1fbf3cfc0fa12a6b90a0a601e57849e4aa469874cba10e30c536067943'
+  'ffc33254bd9c38b692d78331afbb35a2c2e432e3a2f9edd6bc8e41b57e9757fc'
+  'ac0e8824f68e100833e05749284243aefd4f6784517a2df00d6425d59f64fec8'
+  'd1dc7ba21ac036422830410139f127e0f301fd210c11eefa6738baf01eff3010'
+)
+
+check() {
+  python -m py_compile erhai-wake-policy
+  python erhai-wake-policy --help >/dev/null
+  python erhai-wake-policy status >/dev/null
+  sh -n erhai-wake-policy.sleep
+}
+
+package() {
+  install -Dm755 erhai-wake-policy "$pkgdir/usr/bin/erhai-wake-policy"
+  install -Dm644 erhai-wake-policy.service "$pkgdir/usr/lib/systemd/system/erhai-wake-policy.service"
+  install -Dm755 erhai-wake-policy.sleep "$pkgdir/usr/lib/systemd/system-sleep/erhai-wake-policy"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -d "$pkgdir/usr/lib/systemd/system/multi-user.target.wants"
+  ln -s ../erhai-wake-policy.service "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/"
+}

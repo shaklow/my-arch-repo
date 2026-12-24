@@ -1,0 +1,19 @@
+post_install() {
+  if [ -d /run/systemd/system ]; then
+    systemctl daemon-reload >/dev/null 2>&1 || true
+    systemctl start erhai-wake-policy.service >/dev/null 2>&1 || true
+  fi
+}
+
+post_upgrade() {
+  if [ -d /run/systemd/system ]; then
+    systemctl daemon-reload >/dev/null 2>&1 || true
+    systemctl try-restart erhai-wake-policy.service >/dev/null 2>&1 || true
+  fi
+}
+
+pre_remove() {
+  if [ -d /run/systemd/system ]; then
+    systemctl stop erhai-wake-policy.service >/dev/null 2>&1 || true
+  fi
+}

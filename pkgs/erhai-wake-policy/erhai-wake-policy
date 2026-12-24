@@ -1,0 +1,300 @@
+#!/usr/bin/python3
+"""Real-time lid wakeup policy for OnePlus Pad 2 Pro (OPD2413 / erhai).
+
+Watches the gpio-keys SW_LID switch as root and keeps built-in touchscreen
+(NVT-ts-spi) and Pogo keyboard UART (qcom_geni_serial parent of
+oneplus-pogo-kbd) wakeups disabled while the keyboard cover is closed and
+enabled while open.
+
+Updating power/wakeup immediately on SW_LID transitions ensures the Novatek
+touchscreen sees device_may_wakeup(dev) == false before DRM panel blanking
+runs, preventing gesture-mode power draw and spurious wakes when the cover
+is closed. Power key (pmic_pwrkey), lid-open edge (gpio-keys), magnetic
+stylus charger (cps8601), and external USB/Bluetooth input devices are left
+untouched.
+"""
+import argparse
+import errno
+import fcntl
+import glob
+import os
+from pathlib import Path
+import select
+import signal
+import struct
+import sys
+import time
+
+EVIOCGSW = 0x8008451b           # EVIOCGSW(sizeof(unsigned long)) on 64-bit
+EV_SW = 5
+SW_LID = 0
+SYN_DROPPED = 3
+INPUT_EVENT = struct.Struct('<qqHHi')
+EVENT_SIZE = INPUT_EVENT.size
+
+TOUCH_FALLBACK = Path(
+    "/sys/devices/platform/soc@0/ac0000.geniqup/a90000.spi/"
+    "spi_master/spi0/spi0.0/power/wakeup"
+)
+
+
+def log(message):
+    print(f"erhai-wake-policy: {message}", file=sys.stderr, flush=True)
+
+
+def read_lid_state(fd):
+    buf = bytearray(8)
+    try:
+        fcntl.ioctl(fd, EVIOCGSW, buf, True)
+    except OSError:
+        return None
+    bits = int.from_bytes(buf, sys.byteorder)
+    return bool(bits & (1 << SW_LID))
+
+
+def find_lid_device():
+    for node in sorted(glob.glob("/dev/input/event*")):
+        name = os.path.basename(node)
+        sw_file = Path("/sys/class/input") / name / "device/capabilities/sw"
+        try:
+            if not sw_file.exists():
+                continue
+            words = sw_file.read_text().split()
+            if any(int(word, 16) & (1 << SW_LID) for word in words):
+                return node
+        except (OSError, ValueError):
+            continue
+    return None
+
+
+def read_current_lid_closed():
+    node = find_lid_device()
+    if node is None:
+        return None, None
+    try:
+        fd = os.open(node, os.O_RDONLY | os.O_NONBLOCK)
+        try:
+            return read_lid_state(fd), node
+        finally:
+            os.close(fd)
+    except OSError:
+        return None, node
+
+
+def discover_managed_wakeups():
+    """Return list of (label, wakeup_path) for built-in touch and Pogo UART."""
+    found = []
+    seen = set()
+
+    def add(label, path):
+        try:
+            resolved = path.resolve()
+        except OSError:
+            resolved = path
+        if resolved in seen or not path.exists():
+            return
+        seen.add(resolved)
+        found.append((label, path))
+
+    # 1. Built-in Novatek SPI touchscreen
+    for dev in sorted(glob.glob("/sys/bus/spi/drivers/NVT-ts-spi/*")):
+        add("touch", Path(dev) / "power/wakeup")
+    if not any(label == "touch" for label, _ in found):
+        add("touch", TOUCH_FALLBACK)
+
+    # 2. Pogo keyboard UART controller (qcom_geni_serial parent of oneplus-pogo-kbd)
+    for dev in sorted(glob.glob("/sys/bus/serial/drivers/oneplus-pogo-kbd/*")):
+        cur = Path(os.path.realpath(dev))
+        for parent in cur.parents:
+            driver = parent / "driver"
+            try:
+                if driver.is_symlink() and os.path.basename(os.readlink(driver)) == "qcom_geni_serial":
+                    add("pogo-uart", parent / "power/wakeup")
+                    break
+            except OSError:
+                continue
+
+    return found
+
+
+def read_wakeup_value(path):
+    try:
+        return path.read_text().strip()
+    except OSError as error:
+        return f"error({error.strerror or error})"
+
+
+def apply_policy(lid_closed, dry_run=False):
+    desired = "disabled" if lid_closed else "enabled"
+    targets = discover_managed_wakeups()
+    for label, path in targets:
+        current = read_wakeup_value(path)
+        if current == desired:
+            continue
+        if dry_run:
+            log(f"dry-run: {label} ({path}): {current} -> {desired}")
+            continue
+        try:
+            path.write_text(f"{desired}\n")
+            log(f"{label}: {current} -> {desired} ({path})")
+        except OSError as error:
+            log(f"failed to set {label} ({path}) to {desired}: {error.strerror or error}")
+    return targets
+
+
+def read_lid_events(fd):
+    try:
+        data = os.read(fd, EVENT_SIZE * 64)
+    except BlockingIOError:
+        return None
+    except OSError as error:
+        if error.errno in (errno.EAGAIN, errno.EINTR):
+            return None
+        raise
+    if not data:
+        raise OSError(errno.ENODEV, "lid device closed")
+    state = None
+    for offset in range(0, len(data) - len(data) % EVENT_SIZE, EVENT_SIZE):
+        _, _, event_type, code, value = INPUT_EVENT.unpack_from(data, offset)
+        if event_type == EV_SW and code == SW_LID:
+            state = bool(value)
+        elif event_type == 0 and code == SYN_DROPPED:
+            resynced = read_lid_state(fd)
+            if resynced is not None:
+                state = resynced
+    return state
+
+
+def cmd_status(_args):
+    closed, node = read_current_lid_closed()
+    if node is None:
+        print("lid: unavailable")
+    else:
+        state = "unknown" if closed is None else ("closed" if closed else "open")
+        print(f"lid: {state} ({node})")
+    targets = discover_managed_wakeups()
+    if not targets:
+        print("managed wakeups: none")
+    else:
+        for label, path in targets:
+            print(f"managed {label}: {read_wakeup_value(path)} ({path})")
+    return 0
+
+
+def cmd_sync(args):
+    closed, node = read_current_lid_closed()
+    if closed is None:
+        log(f"lid state unavailable ({node or 'no device'}); defaulting to closed/disabled")
+        closed = True
+    apply_policy(closed, dry_run=args.dry_run)
+    return 0
+
+
+def cmd_run(args):
+    stop = False
+
+    def request_stop(_signum, _frame):
+        nonlocal stop
+        stop = True
+
+    signal.signal(signal.SIGTERM, request_stop)
+    signal.signal(signal.SIGINT, request_stop)
+
+    lid_fd = None
+    lid_closed = None
+    warned_no_lid = False
+    known_paths = set()
+
+    def sync_targets(state, force=False):
+        nonlocal known_paths
+        current_paths = {path for _, path in discover_managed_wakeups()}
+        if force or current_paths != known_paths:
+            apply_policy(state, dry_run=args.dry_run)
+            known_paths = current_paths
+
+    log(f"starting (dry-run={'yes' if args.dry_run else 'no'})")
+    try:
+        while not stop:
+            if lid_fd is None:
+                node = find_lid_device()
+                if node is None:
+                    if not warned_no_lid:
+                        log("lid switch not found; waiting")
+                        warned_no_lid = True
+                    time.sleep(0.5)
+                    continue
+                try:
+                    lid_fd = os.open(node, os.O_RDONLY | os.O_NONBLOCK)
+                    warned_no_lid = False
+                    state = read_lid_state(lid_fd)
+                    if state is not None:
+                        lid_closed = state
+                        log(f"lid device {node}, initially {'closed' if state else 'open'}")
+                        sync_targets(state, force=True)
+                except OSError as error:
+                    log(f"cannot open {node}: {error.strerror or error}")
+                    lid_fd = None
+                    time.sleep(0.5)
+                    continue
+
+            try:
+                readable, _, _ = select.select([lid_fd], [], [], 2.0)
+            except (InterruptedError, OSError):
+                readable = []
+
+            if readable:
+                try:
+                    state = read_lid_events(lid_fd)
+                    if state is not None and state != lid_closed:
+                        lid_closed = state
+                        log(f"lid {'closed' if state else 'opened'}")
+                        sync_targets(state, force=True)
+                except OSError as error:
+                    log(f"lid device lost: {error.strerror or error}")
+                    try:
+                        os.close(lid_fd)
+                    except OSError:
+                        pass
+                    lid_fd = None
+            else:
+                current_state = read_lid_state(lid_fd)
+                if current_state is not None and current_state != lid_closed:
+                    lid_closed = current_state
+                    log(f"lid resynced: {'closed' if current_state else 'open'}")
+                    sync_targets(current_state, force=True)
+                elif lid_closed is not None:
+                    sync_targets(lid_closed, force=False)
+    finally:
+        if lid_fd is not None:
+            try:
+                os.close(lid_fd)
+            except OSError:
+                pass
+        if not args.dry_run:
+            apply_policy(False, dry_run=False)
+        log("stopped")
+    return 0
+
+
+def main():
+    parser = argparse.ArgumentParser(prog="erhai-wake-policy", description=__doc__)
+    parser.add_argument("--version", action="version", version="erhai-wake-policy 0.1.0")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p_status = sub.add_parser("status", help="show lid state and managed wakeup files")
+    p_status.set_defaults(func=cmd_status)
+
+    p_sync = sub.add_parser("sync", help="apply wakeup policy once for the current lid state")
+    p_sync.add_argument("--dry-run", action="store_true", help="log without writing sysfs")
+    p_sync.set_defaults(func=cmd_sync)
+
+    p_run = sub.add_parser("run", help="watch SW_LID and update managed wakeup files live")
+    p_run.add_argument("--dry-run", action="store_true", help="log without writing sysfs")
+    p_run.set_defaults(func=cmd_run)
+
+    args = parser.parse_args()
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
