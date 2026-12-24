@@ -1,6 +1,6 @@
 pkgname=erhai-firmware
 pkgver=157
-pkgrel=2
+pkgrel=3
 pkgdesc='Denial Mobile Erhai boot firmware and device-local DSP loader for UniXNU'
 arch=('aarch64')
 url='https://github.com/denialwm/phonewave/tree/8ad05d07263b6338f8b6d995c986e9bc5171655b/devices/erhai'
@@ -12,23 +12,28 @@ replaces=('erhai-firmware-local')
 options=(!strip !debug)
 source=("https://packages.denialwm.org/images/boot/erhai/erhai-boot-$pkgver.zip"
         extract.py firmware.sha256 verify.py erhai-firmware stock-firmware.sha256
-        erhai-dsp.conf erhai-dsp.service load-dsp 94-erhai-firmware.hook)
+        erhai-dsp.conf erhai-dsp.service erhai-modem-initrd.service mount-modem
+        load-dsp 94-erhai-firmware.hook)
 noextract=("erhai-boot-$pkgver.zip")
 sha256sums=(
   '40c8f798d8448caf04284552614c37e334956ccd997d46861706ec28d46fe6d9'
   '123320e130df0687564eed600cfe9c8cf87871285ae8df7043891a7be481ed8f'
   'b729832b543ff075be4c6d109bcf710eba8332a647fcb50fb7ac05c636376a11'
   '20c003dafcba45efcf7dd7749a7cb856de6b9f742f2a354706e8d0490dc0d598'
-  '671cced5f50006e3cc0b0bbd0c7130a17e2541878a622bae06140a676c04ac84'
+  'e8da98371df589b79d72aeadb3c777dfdbb3108e518c82e57b3698dca758dbfb'
   '86ae4417501ec9fec737ce88c5fb2fce1618143ce45dea585750b9e1b8e92ba9'
-  '35a8c769c8807a07aaad7475dabfa947b970a89f875b018bde4e3be7ace22dfc'
-  'b6de2a9a4b8fdeedca0eac756e889522620de0bf96cecc4b105919b76965d38e'
-  '391f296a553770b61f06243695eea6c889738492a71eba9a2eeb58be29e8b04d'
+  '054c7af2df4c10efe54a3f40b73ddf1aadcfad921596a60d0cce395fc8e4a06f'
+  '92997f2ee9d3aa639fbeeddda6cacecf16aecfec7b00b3df0b42c61fa8a93eff'
+  'd89a6d1640aec08dbc50c2af23ee8d15cd2d8ddb5f0286d5eef03a7775b77f24'
+  '6aba6721692c78a7b44a22de3e25e743641bdae87e571905cf53792b57622fed'
+  '4dabb7770c762e1236a98a6b97cefa5cf8c24f2ef02f3d33eccdd074996ad636'
   'de38824a0181bae14ed32afcc912539ad3ab31d59b52668b54002f9a815957bc'
 )
 package() {
   python extract.py "erhai-boot-$pkgver.zip" "$pkgdir"
   install -Dm644 verify.py "$pkgdir/usr/lib/erhai/firmware/verify.py"
+  install -Dm755 mount-modem "$pkgdir/usr/lib/erhai/firmware/mount-modem"
+  install -Dm644 erhai-modem-initrd.service "$pkgdir/usr/lib/erhai/firmware/erhai-modem-initrd.service"
   install -Dm755 load-dsp "$pkgdir/usr/lib/erhai/firmware/load-dsp"
   install -Dm644 stock-firmware.sha256 "$pkgdir/usr/share/erhai-firmware/stock-firmware.sha256"
   install -Dm644 erhai-firmware "$pkgdir/usr/lib/initcpio/install/erhai-firmware"

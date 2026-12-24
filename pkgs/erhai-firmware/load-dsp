@@ -1,44 +1,21 @@
-#!/bin/bash
+#!/usr/bin/bash
 set -euo pipefail
-grep -Fxq 'oneplus,erhai' < <(tr '\0' '\n' </sys/firmware/devicetree/base/compatible) || exit 1
-slot=_a
-pattern='androidboot\.slot_suffix[[:space:]]*=?[[:space:]]*"?(_[ab])'
-for file in /proc/bootconfig /proc/cmdline; do
-    if [[ -r $file && $(<"$file") =~ $pattern ]]; then
-        slot=${BASH_REMATCH[1]}
-        break
-    fi
-done
-explicit=false
-if [[ -f /etc/erhai/android-slot ]]; then
-    slot=$(cat /etc/erhai/android-slot)
-    explicit=true
-fi
-case $slot in _a) other=_b ;; _b) other=_a ;; *) echo 'Expected _a or _b' >&2; exit 1 ;; esac
+
 mountpoint=/run/erhai-modem
-mkdir -p "$mountpoint"
 if ! mountpoint -q "$mountpoint"; then
-    udevadm settle --timeout=10 || :
-    for suffix in "$slot" "$other"; do
-        if $explicit && [[ $suffix != "$slot" ]]; then break; fi
-        dev=/dev/disk/by-partlabel/modem$suffix
-        [[ -b $dev ]] || continue
-        mount -t vfat -o ro,nodev,nosuid,noexec,dmask=0077,fmask=0177 "$dev" "$mountpoint" || continue
-        if (cd "$mountpoint/image" && test -s adsp.mdt && test -s adsp_dtb.mdt &&
-            test -s cdsp.mdt && test -s cdsp_dtb.mdt); then
-            echo "Using modem$suffix"
-            break
-        fi
-        umount "$mountpoint"
-    done
+    /usr/lib/erhai/firmware/mount-modem
 fi
-mountpoint -q "$mountpoint" || { echo 'Missing modem DSP firmware' >&2; exit 1; }
+
 cd "$mountpoint/image"
 for name in adsp adsp_dtb cdsp cdsp_dtb; do
     test -s "$name.mdt"
 done
 sha256sum --quiet -c /usr/share/erhai-firmware/stock-firmware.sha256 ||
     echo 'Local DSP build differs from Denial reference, retaining the complete device set' >&2
+
+# Normally udevd loads qcom_q6v5_pas immediately after switch-root because
+# erhai-modem-initrd.service already mounted /run/erhai-modem; keep modprobe
+# here as an idempotent fallback.
 modprobe qcom_q6v5_pas
 
 # On OPD2413 C.34, SPMI arbiter restricts pmih0108 gpio16 (0x74c battery-connector)
@@ -54,7 +31,7 @@ while (( SECONDS < deadline )); do
             break
         fi
     fi
-    sleep 0.5
+    sleep 0.2
 done
 if $charger_ready; then
     modprobe thermal_generic_adc
