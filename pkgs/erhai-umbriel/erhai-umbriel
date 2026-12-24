@@ -425,6 +425,13 @@ def read_power_key_events(fd):
     return events
 
 
+def read_boottime_offset():
+    try:
+        return time.clock_gettime(time.CLOCK_BOOTTIME) - time.monotonic()
+    except (AttributeError, OSError):
+        return None
+
+
 POWER_KEY_COMMENT = "# 电源键：短按立即熄屏并延时锁屏，长按 0.6 秒打开 Noctalia 电源菜单。"
 POWER_KEY_BINDING = (
     '"XF86PowerOff" = { action = \'spawn erhai-umbriel power-key press\', '
@@ -917,6 +924,9 @@ def cmd_run(args):
     power_long_deadline = None
     power_long_fired = False
     power_wake_only = False
+    power_ignore_until_release = False
+    power_ignore_deadline = None
+    boot_offset = read_boottime_offset()
     volume_down_pressed = False
     volume_down_repeat_deadline = None
     volume_up_pressed = False
@@ -926,6 +936,26 @@ def cmd_run(args):
     volume_up_fd = None
     warned_no_volume_up = False
     last_volume_up_scan = 0.0
+
+    def check_resume_gap():
+        nonlocal boot_offset, power_ignore_until_release, power_ignore_deadline
+        nonlocal power_pressed, power_long_deadline, power_long_fired, power_wake_only
+        current = read_boottime_offset()
+        if current is None:
+            return
+        if boot_offset is None:
+            boot_offset = current
+            return
+        gap = current - boot_offset
+        boot_offset = current
+        if gap > 0.25:
+            log(f"resumed from suspend (gap {gap:.2f}s); ignoring wake power-key events")
+            power_ignore_until_release = True
+            power_ignore_deadline = time.monotonic() + 0.5
+            power_pressed = False
+            power_long_deadline = None
+            power_long_fired = False
+            power_wake_only = False
 
     def apply_close():
         nonlocal applied, blanked, pending_deadline
@@ -1130,6 +1160,14 @@ def cmd_run(args):
     try:
         while not stop:
             now = time.monotonic()
+            check_resume_gap()
+            if (
+                power_ignore_until_release
+                and power_ignore_deadline is not None
+                and now >= power_ignore_deadline
+            ):
+                power_ignore_until_release = False
+                power_ignore_deadline = None
             if lid_fd is None:
                 path = find_lid_device()
                 if path is None:
@@ -1235,12 +1273,15 @@ def cmd_run(args):
                 timeout = max(0.0, min(timeout, volume_down_repeat_deadline - time.monotonic()))
             if volume_up_pressed and volume_up_repeat_deadline is not None:
                 timeout = max(0.0, min(timeout, volume_up_repeat_deadline - time.monotonic()))
+            if power_ignore_until_release and power_ignore_deadline is not None:
+                timeout = max(0.0, min(timeout, power_ignore_deadline - time.monotonic()))
             fds = [fd for fd in (lid_fd, volume_up_fd, power_fd) if fd is not None]
             if fds:
                 try:
                     readable, _, _ = select.select(fds, [], [], timeout)
                 except (InterruptedError, OSError):
                     readable = []
+                check_resume_gap()
                 if lid_fd is not None and lid_fd in readable:
                     try:
                         state, key_events = read_lid_events(lid_fd)
@@ -1273,6 +1314,15 @@ def cmd_run(args):
                 if power_fd is not None and power_fd in readable:
                     try:
                         for pressed in read_power_key_events(power_fd):
+                            if power_ignore_until_release:
+                                if pressed:
+                                    power_ignore_deadline = time.monotonic() + 2.0
+                                    log("ignored power key press after resume")
+                                else:
+                                    power_ignore_until_release = False
+                                    power_ignore_deadline = None
+                                    log("ignored power key release after resume")
+                                continue
                             if pressed:
                                 power_key_press()
                             else:
@@ -1325,7 +1375,7 @@ def cmd_run(args):
 
 def main():
     parser = argparse.ArgumentParser(prog="erhai-umbriel", description=__doc__)
-    parser.add_argument("--version", action="version", version="erhai-umbriel 0.4.5")
+    parser.add_argument("--version", action="version", version="erhai-umbriel 0.4.6")
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     check = subparsers.add_parser("check-session", help="exit 0 only in an active Umbriel session")
