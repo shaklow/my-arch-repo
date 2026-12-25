@@ -16,10 +16,35 @@ from repo_index import indexed_packages
 NAME = "linux-wallpaperengine-gui"
 SOURCE = f"https://github.com/shaklow/{NAME}.git"
 RECIPE = Path(__file__).resolve().parents[1] / "packaging" / NAME
+REQUIRED_ENTRIES = {
+    f"usr/bin/{NAME}",
+    f"usr/lib/{NAME}/{NAME}",
+    f"usr/lib/{NAME}/{NAME}-qt",
+    f"usr/lib/{NAME}/launch.sh",
+    f"usr/lib/{NAME}/deps.tsv",
+    f"usr/share/applications/io.github.AzPepoze.{NAME}.desktop",
+}
 
 
 def git_output(source, *arguments):
     return subprocess.check_output(["git", "-C", source, *arguments], text=True).strip()
+
+
+def read_app_version(source):
+    version_file = source / "VERSION"
+    if version_file.is_file():
+        return version_file.read_text(encoding="utf-8").strip()
+    package_json = source / "package.json"
+    if package_json.is_file():
+        return str(json.loads(package_json.read_text(encoding="utf-8"))["version"]).strip()
+    raise ValueError(f"Missing VERSION (and package.json) in {source}")
+
+
+def format_pkgver(app_version, commit_count, revision):
+    base_version = re.match(r"[0-9]+\.[0-9]+\.[0-9]+", app_version)
+    if not base_version:
+        raise ValueError(f"Unexpected GUI version: {app_version}")
+    return f"{base_version[0]}.r{commit_count}.g{revision[:12]}"
 
 
 def stage_package(database, release_assets):
@@ -33,11 +58,7 @@ def stage_package(database, release_assets):
         )
         revision = git_output(source, "rev-parse", "HEAD")
         commit_count = git_output(source, "rev-list", "--count", "HEAD")
-        app_version = json.loads((source / "package.json").read_text())["version"]
-        base_version = re.match(r"[0-9]+\.[0-9]+\.[0-9]+", app_version)
-        if not base_version:
-            raise ValueError(f"Unexpected GUI version: {app_version}")
-        pkgver = f"{base_version[0]}.r{commit_count}.g{revision[:12]}"
+        pkgver = format_pkgver(read_app_version(source), commit_count, revision)
 
         recipe = work / "recipe"
         shutil.copytree(RECIPE, recipe)
@@ -73,6 +94,10 @@ def stage_package(database, release_assets):
         metadata = set(subprocess.check_output(["bsdtar", "-xOf", package_path, ".PKGINFO"], text=True).splitlines())
         if not {f"pkgname = {NAME}", f"pkgver = {version}", "arch = x86_64"} <= metadata:
             raise ValueError(f"Unexpected metadata in {package_path.name}")
+        entries = set(subprocess.check_output(["bsdtar", "-tf", package_path], text=True).splitlines())
+        missing = sorted(REQUIRED_ENTRIES - entries)
+        if missing:
+            raise ValueError(f"Missing expected files in {package_path.name}: {', '.join(missing)}")
         package_path.replace(database.parent / package_path.name)
         print(f"{NAME}: staged {package_path.name} from {revision}", flush=True)
 
