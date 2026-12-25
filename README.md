@@ -6,7 +6,7 @@
 
 - `arm-compiler-for-embedded` (`6.24`): Arm Compiler for Embedded (`armclang`)，支持 `x86_64` 与 `aarch64`（Arch Linux / Arch Linux ARM）。
 - `fluent-serial-assistant`（`x86_64`、`aarch64`）：串口调试助手，支持波形、图像、多会话画布和 MCP。[Fluent Serial Assistant](https://github.com/shaklow/FluentSerialAssistant)
-- `linux-wallpaperengine-gui`（仅 `x86_64`）：来自 shaklow 分支的动态壁纸管理器，支持 Noctalia 壁纸取色。[Linux Wallpaper Engine GUI](https://github.com/shaklow/linux-wallpaperengine-gui)
+- `linux-wallpaperengine-gui`（仅 `x86_64`）：来自 shaklow 分支的动态壁纸管理器，支持 Noctalia 与 Denial 壁纸取色。[Linux Wallpaper Engine GUI](https://github.com/shaklow/linux-wallpaperengine-gui)
 - [gSlapper](#gslapperarm64)（仅 `aarch64`）可选的 Wayland 视频与图片壁纸工具。
 - `wayland-fps`（`x86_64`、`aarch64`）：Wayland/Umbriel 呈现帧率探针，支持自动定位 Wayland 显示与自定义采样间隔。
 - `erhai-umbriel`（仅 `aarch64`）：Arch Erhai 的 Umbriel 盖板守护，合盖后关闭内置屏幕并屏蔽输入防止误唤醒，外接显示器时保持蛤壳模式，并提供电源键短按/长按分发，仅在 Umbriel 会话运行。
