@@ -248,7 +248,8 @@ def render_pkgbuild(version, sha256_x86, sha256_arm, pkgdesc, licenses, common_d
         "    --exclude='.MTREE' \\\n",
         "    --exclude='.BUILDINFO' \\\n",
         "    --exclude='.INSTALL'\n",
-        '  test -x "$pkgdir/usr/bin/rscode"\n',
+        '  test -L "$pkgdir/usr/bin/rscode" || test -x "$pkgdir/usr/bin/rscode"\n',
+        '  test -x "$pkgdir/usr/share/rscode/bin/rscode"\n',
         "}\n",
     ])
     return "".join(lines)

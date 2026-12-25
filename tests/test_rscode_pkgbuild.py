@@ -64,6 +64,8 @@ class RscodePkgbuildTests(unittest.TestCase):
         self.assertIn("pkgname=rscode-bin-x", pkgbuild)
         self.assertIn("provides=('rscode')", pkgbuild)
         self.assertIn("conflicts=('rscode' 'rscode-bin')", pkgbuild)
+        self.assertIn('test -L "$pkgdir/usr/bin/rscode" || test -x "$pkgdir/usr/bin/rscode"', pkgbuild)
+        self.assertIn('test -x "$pkgdir/usr/share/rscode/bin/rscode"', pkgbuild)
         self.assertIn(f"\tpkgver = {current['pkgver']}\n", srcinfo)
         self.assertIn(f"\tsha256sums_x86_64 = {current['sha256_x86_64']}\n", srcinfo)
         self.assertIn(f"\tsha256sums_aarch64 = {current['sha256_aarch64']}\n", srcinfo)

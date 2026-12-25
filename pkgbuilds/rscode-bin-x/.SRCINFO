@@ -1,7 +1,7 @@
 pkgbase = rscode-bin-x
 	pkgdesc = Visual Studio Code, rebuilt in Rust
 	pkgver = 1.151.0.5
-	pkgrel = 1
+	pkgrel = 2
 	url = https://github.com/rokartur/rscode
 	arch = x86_64
 	arch = aarch64

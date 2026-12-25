@@ -1,6 +1,6 @@
 pkgname=rscode-bin-x
 pkgver=1.151.0.5
-pkgrel=1
+pkgrel=2
 pkgdesc='Visual Studio Code, rebuilt in Rust'
 arch=('x86_64' 'aarch64')
 url='https://github.com/rokartur/rscode'
@@ -58,5 +58,6 @@ package() {
     --exclude='.MTREE' \
     --exclude='.BUILDINFO' \
     --exclude='.INSTALL'
-  test -x "$pkgdir/usr/bin/rscode"
+  test -L "$pkgdir/usr/bin/rscode" || test -x "$pkgdir/usr/bin/rscode"
+  test -x "$pkgdir/usr/share/rscode/bin/rscode"
 }
