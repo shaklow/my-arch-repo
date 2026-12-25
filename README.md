@@ -241,7 +241,10 @@ Path = pkgbuilds
 ```bash
 paru -Sy --pkgbuilds
 paru -S myarchrepo-src/steam-arm64
+paru -S myarchrepo-src/rscode-bin-x
 ```
+
+`pkgbuilds/rscode-bin-x` 面向 `x86_64` 与 `aarch64` 提供 [RSCode](https://github.com/rokartur/rscode) 官方 `.pacman` 二进制配方（`provides=('rscode')`，`conflicts=('rscode' 'rscode-bin')`，包名与 AUR 区分）。[自动更新工作流](.github/workflows/update-rscode-pkgbuild.yml)每 6 小时检查一次最新正式 Release，无新版时仅核对 API 摘要直接跳过；发现新版后校验双架构 `.pacman` 的 SHA-256 与 `.PKGINFO`，重新生成 `PKGBUILD` 和 `.SRCINFO` 并推送到 `main`。
 
 添加新配方时，在 `pkgbuilds/<pkgbase>/` 放入 `PKGBUILD` 和它引用的本地文件。在该子目录运行 `makepkg --printsrcinfo > .SRCINFO`，把配方和 `.SRCINFO` 一起提交到 `main`。更新配方时也重新生成 `.SRCINFO`。客户端刷新一次即可发现新包。
 

@@ -1,0 +1,85 @@
+name: Update rscode-bin-x PKGBUILD
+
+on:
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Check upstream release without modifying or pushing files
+        required: false
+        default: false
+        type: boolean
+  pull_request:
+    paths:
+      - 'pkgbuilds/rscode-bin-x/**'
+      - 'scripts/pkgbuilds/update_rscode.py'
+      - 'tests/test_rscode_pkgbuild.py'
+      - '.github/workflows/update-rscode-pkgbuild.yml'
+  push:
+    branches: [ main ]
+    paths:
+      - 'pkgbuilds/rscode-bin-x/**'
+      - 'scripts/pkgbuilds/update_rscode.py'
+      - 'tests/test_rscode_pkgbuild.py'
+      - '.github/workflows/update-rscode-pkgbuild.yml'
+
+concurrency:
+  group: update-rscode-pkgbuild
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify updater script, tests, and PKGBUILD syntax
+        run: |
+          bash -n pkgbuilds/rscode-bin-x/PKGBUILD
+          python3 -m py_compile scripts/pkgbuilds/update_rscode.py
+          python3 -m unittest discover -s tests -p test_rscode_pkgbuild.py -v
+
+      - name: Check upstream RSCode release and stage recipe update
+        id: rscode
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DRY_RUN: ${{ inputs.dry_run == true }}
+        run: |
+          args=(--github-output "$GITHUB_OUTPUT")
+          if [[ $DRY_RUN == true ]]; then
+            args+=(--dry-run)
+          fi
+          python3 scripts/pkgbuilds/update_rscode.py "${args[@]}"
+
+      - name: Verify updated PKGBUILD and regenerate canonical .SRCINFO with makepkg
+        if: steps.rscode.outputs.updated == 'true' && inputs.dry_run != true
+        run: |
+          bash -n pkgbuilds/rscode-bin-x/PKGBUILD
+          docker run --rm -v "$PWD/pkgbuilds/rscode-bin-x:/pkg" archlinux:base-devel \
+            bash -eu -c '
+              useradd -m builder
+              su - builder -c "cd /pkg && makepkg --printsrcinfo" > /tmp/.SRCINFO
+              cp /tmp/.SRCINFO /pkg/.SRCINFO
+            '
+          python3 -m unittest discover -s tests -p test_rscode_pkgbuild.py -v
+
+      - name: Commit and push updated PKGBUILD
+        if: steps.rscode.outputs.updated == 'true' && inputs.dry_run != true
+        env:
+          NEW_VERSION: ${{ steps.rscode.outputs.version }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add pkgbuilds/rscode-bin-x/PKGBUILD pkgbuilds/rscode-bin-x/.SRCINFO
+          if git diff --cached --quiet; then
+            echo "No staged changes to commit."
+            exit 0
+          fi
+          git commit -m "rscode-bin-x: update to $NEW_VERSION"
+          git push origin HEAD:main
