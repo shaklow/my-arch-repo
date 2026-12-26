@@ -7,6 +7,7 @@
 - `arm-compiler-for-embedded` (`6.24`): Arm Compiler for Embedded (`armclang`)，支持 `x86_64` 与 `aarch64`（Arch Linux / Arch Linux ARM）。
 - `fluent-serial-assistant`（`x86_64`、`aarch64`）：串口调试助手，支持波形、图像、多会话画布和 MCP。[Fluent Serial Assistant](https://github.com/shaklow/FluentSerialAssistant)
 - `linux-wallpaperengine-gui`（仅 `x86_64`）：来自 shaklow 分支的动态壁纸管理器，支持 Noctalia 与 Denial 壁纸取色。[Linux Wallpaper Engine GUI](https://github.com/shaklow/linux-wallpaperengine-gui)
+- `gaze`、`gaze-gui`（仅 `aarch64`）：来自 [GunduLabs/gaze](https://github.com/GunduLabs/gaze) 稳定版的人脸认证核心包（静态链接 OpenCV，附带 `aarch64` ONNX Runtime）。
 - [gSlapper](#gslapperarm64)（仅 `aarch64`）可选的 Wayland 视频与图片壁纸工具。
 - `wayland-fps`（`x86_64`、`aarch64`）：Wayland/Umbriel 呈现帧率探针，支持自动定位 Wayland 显示与自定义采样间隔。
 - `erhai-umbriel`（仅 `aarch64`）：Arch Erhai 的 Umbriel 盖板守护，合盖后关闭内置屏幕并屏蔽输入防止误唤醒，外接显示器时保持蛤壳模式，并提供电源键短按/长按分发，仅在 Umbriel 会话运行。
@@ -261,6 +262,16 @@ GUI 的 `main` 每次推送都会请求构建。软件源从最新提交构建 x
 即时触发使用 GUI 仓库的 Actions Secret `MYARCHREPO_DISPATCH_TOKEN`，令牌只需对 `shaklow/my-arch-repo` 有 **Actions: Read and write** 权限。也可以在软件源的工作流中勾选 `wallpaperengine_gui_only` 手动发布。
 
 配置好本源后，通过 `sudo pacman -Syu myarchrepo/linux-wallpaperengine-gui` 安装或升级。运行动态壁纸还需要系统中有 `linux-wallpaperengine`。
+
+## Gaze（ARM64）
+
+每 6 小时检查 [GunduLabs/gaze](https://github.com/GunduLabs/gaze) 的最新稳定版标签。发现新版本（或手动勾选 `gaze_only` 触发）时，[构建脚本](scripts/stage-gaze.py)在 `aarch64` Arch 容器内复用上游 `Justfile` 与 `nfpm` 配方构建核心包 `gaze` 和 `gaze-gui`（`GAZE_OPENCV=static` 静态链接 OpenCV，并校验上游固定的 `aarch64` ONNX Runtime 校验值、PAM 动态库白名单、安装脚本与文件归属不重叠），随后签名并发布至 `packages-aarch64`。已发布的版本会自动跳过。
+
+配置好本源后，通过以下命令明确从本源安装或升级（避免与 AUR 同名的文件监控工具 `gaze` 混淆）：
+
+```bash
+sudo pacman -Syu myarchrepo/gaze myarchrepo/gaze-gui
+```
 
 ## Steam ARM64
 
