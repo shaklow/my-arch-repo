@@ -21,29 +21,11 @@ RUN = 1234
 KERNELS_LINE = ", ".join(KERNELS)
 
 
-def package_entries(version="0.1.0-12", main_rev="4.12", test_rev="1.12"):
+def package_entries(version="0.1.0-12"):
     return [
-        {"name": "gaze-bridge", "version": version, "arch": "aarch64",
-         "filename": f"gaze-bridge-{version}-aarch64.pkg.tar.xz",
-         "sha256": "1" * 64, "size": 100},
-        {"name": "gaze-overlay", "version": version, "arch": "aarch64",
-         "filename": f"gaze-overlay-{version}-aarch64.pkg.tar.xz",
-         "sha256": "2" * 64, "size": 200},
         {"name": "pad2pro-face-unlock", "version": version, "arch": "aarch64",
          "filename": f"pad2pro-face-unlock-{version}-aarch64.pkg.tar.xz",
          "sha256": "3" * 64, "size": 300},
-        {"name": "v4l2loopback-erhai", "version": f"7.3.10-{main_rev}",
-         "arch": "aarch64",
-         "filename": f"v4l2loopback-erhai-7.3.10-{main_rev}-aarch64.pkg.tar.xz",
-         "sha256": "4" * 64, "size": 400},
-        {"name": "v4l2loopback-erhai-lts", "version": f"7.3.10-{main_rev}",
-         "arch": "aarch64",
-         "filename": f"v4l2loopback-erhai-lts-7.3.10-{main_rev}-aarch64.pkg.tar.xz",
-         "sha256": "5" * 64, "size": 500},
-        {"name": "v4l2loopback-erhai-testing", "version": f"7.4.0-{test_rev}",
-         "arch": "aarch64",
-         "filename": f"v4l2loopback-erhai-testing-7.4.0-{test_rev}-aarch64.pkg.tar.xz",
-         "sha256": "6" * 64, "size": 600},
     ]
 
 
@@ -96,21 +78,13 @@ class Pad2ProTests(unittest.TestCase):
         packages = STAGE["manifest_packages"](manifest(), COMMIT, RUN, KERNELS)
         self.assertEqual(set(packages), set(STAGE["PACKAGES"]))
         self.assertEqual(
-            packages["gaze-bridge"]["filename"],
-            "gaze-bridge-0.1.0-12-aarch64.pkg.tar.xz",
-        )
-        self.assertEqual(
-            packages["v4l2loopback-erhai"]["filename"],
-            "v4l2loopback-erhai-7.3.10-4.12-aarch64.pkg.tar.xz",
-        )
-        self.assertEqual(
-            packages["v4l2loopback-erhai-testing"]["filename"],
-            "v4l2loopback-erhai-testing-7.4.0-1.12-aarch64.pkg.tar.xz",
+            packages["pad2pro-face-unlock"]["filename"],
+            "pad2pro-face-unlock-0.1.0-12-aarch64.pkg.tar.xz",
         )
         for mutate in (
             lambda m: m.update(run=1),
             lambda m: m.update(kernels=list(KERNELS[:-1])),
-            lambda m: m["packages"].pop(),
+            lambda m: m["packages"].clear(),
             lambda m: m["packages"].append(dict(m["packages"][0])),
             lambda m: m["packages"][0].update(size=0),
             lambda m: m["packages"][0].update(version="0.1.0-13"),
@@ -187,12 +161,12 @@ class Pad2ProTests(unittest.TestCase):
         self.assertEqual(
             STAGE["pending_packages"](packages, indexed, published, vercmp=vercmp), []
         )
-        changed = {**indexed, "gaze-bridge": dict(indexed["gaze-bridge"],
-                                                  **{"%SHA256SUM%": "9" * 64})}
+        changed = {**indexed, "pad2pro-face-unlock": dict(
+            indexed["pad2pro-face-unlock"], **{"%SHA256SUM%": "9" * 64})}
         with self.assertRaisesRegex(ValueError, "replaced published bytes"):
             STAGE["pending_packages"](packages, changed, published, vercmp=vercmp)
-        newer = {**indexed, "gaze-bridge": dict(indexed["gaze-bridge"],
-                                                **{"%VERSION%": "0.1.0-13"})}
+        newer = {**indexed, "pad2pro-face-unlock": dict(
+            indexed["pad2pro-face-unlock"], **{"%VERSION%": "0.1.0-13"})}
         with self.assertRaisesRegex(ValueError, "downgrade"):
             STAGE["pending_packages"](packages, newer, set(), vercmp=vercmp)
 

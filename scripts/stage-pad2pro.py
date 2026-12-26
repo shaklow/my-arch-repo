@@ -15,14 +15,7 @@ from repo_index import indexed_packages
 SOURCE = "shaklow/px13-face-unlock"
 WORKFLOW = ".github/workflows/build.yml"
 RELEASE_TAG = "ci-latest"
-PACKAGES = (
-    "gaze-bridge",
-    "gaze-overlay",
-    "pad2pro-face-unlock",
-    "v4l2loopback-erhai",
-    "v4l2loopback-erhai-lts",
-    "v4l2loopback-erhai-testing",
-)
+PACKAGES = ("pad2pro-face-unlock",)
 ARCH = "aarch64"
 MAX_PACKAGE_BYTES = 128 * 1024 * 1024
 MAX_MANIFEST_BYTES = 64 * 1024
