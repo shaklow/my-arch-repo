@@ -12,6 +12,7 @@ on:
       - 'packaging/linux-wallpaperengine-gui/**'
       - 'tests/test_wallpaperengine_gui.py'
       - 'tests/test_gaze.py'
+      - 'tests/test_pad2pro.py'
       - '.github/workflows/build.yml'
       - 'scripts/*.py'
   schedule:
@@ -40,6 +41,11 @@ on:
         type: boolean
       erhai_only:
         description: 'Import Erhai packages without rebuilding this repository’s recipes'
+        required: false
+        default: false
+        type: boolean
+      pad2pro_only:
+        description: 'Import pad2pro-face-unlock packages from shaklow/px13-face-unlock (aarch64)'
         required: false
         default: false
         type: boolean
@@ -106,8 +112,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        arch: ${{ fromJSON(needs.release_targets.outputs.arches || (inputs.erhai_only && '["aarch64"]' || '["x86_64","aarch64"]')) }}
-        channel: ${{ fromJSON((needs.release_targets.outputs.arches || inputs.fluentserial_only) && '["main"]' || '["main","testing"]') }}
+        arch: ${{ fromJSON(needs.release_targets.outputs.arches || ((inputs.erhai_only || inputs.pad2pro_only) && '["aarch64"]') || '["x86_64","aarch64"]') }}
+        channel: ${{ fromJSON((needs.release_targets.outputs.arches || inputs.fluentserial_only || inputs.pad2pro_only) && '["main"]' || '["main","testing"]') }}
         exclude:
           - arch: x86_64
             channel: testing
@@ -204,7 +210,7 @@ jobs:
           files: missing-indexes/*
 
       - name: Build packages
-        if: matrix.channel == 'main' && !needs.release_targets.outputs.arches && !inputs.erhai_only && !inputs.fluentserial_only
+        if: matrix.channel == 'main' && !needs.release_targets.outputs.arches && !inputs.erhai_only && !inputs.fluentserial_only && !inputs.pad2pro_only
         env:
           FORCE_REBUILD: ${{ inputs.force_rebuild == true }}
           TARGET_ARCH: ${{ matrix.arch }}
@@ -264,7 +270,7 @@ jobs:
           done
 
       - name: Stage Erhai ARM64 packages
-        if: matrix.arch == 'aarch64' && !inputs.fluentserial_only && !needs.release_targets.outputs.arches
+        if: matrix.arch == 'aarch64' && !inputs.fluentserial_only && !inputs.pad2pro_only && !needs.release_targets.outputs.arches
         env:
           ERHAI_CHANNEL: ${{ matrix.channel }}
         run: |
@@ -273,33 +279,33 @@ jobs:
             "repo_dist/$REPO_NAME.db.tar.gz" /tmp/existing_assets.txt
 
       - name: Stage Fluent Serial Assistant for ${{ matrix.arch }}
-        if: matrix.channel == 'main' && !inputs.erhai_only && !needs.release_targets.outputs.arches
+        if: matrix.channel == 'main' && !inputs.erhai_only && !inputs.pad2pro_only && !needs.release_targets.outputs.arches
         run: |
           sudo -Hu builder python scripts/stage-fluentserial.py --arch '${{ matrix.arch }}' \
             "repo_dist/$REPO_NAME.db.tar.gz" /tmp/existing_assets.txt
 
       - name: Track Arch Linux ARM libinput and test Erhai edge motion
-        if: matrix.arch == 'aarch64' && matrix.channel == 'main' && !inputs.github_releases_only && !inputs.erhai_only && !inputs.fluentserial_only && !inputs.gaze_only
+        if: matrix.arch == 'aarch64' && matrix.channel == 'main' && !inputs.github_releases_only && !inputs.erhai_only && !inputs.fluentserial_only && !inputs.gaze_only && !inputs.pad2pro_only
         run: |
           python -m unittest discover -s tests -p test_libinput.py
           sudo -Hu builder env PACKAGER="$PACKAGER" python scripts/stage-libinput.py \
             "repo_dist/$REPO_NAME.db.tar.gz" /tmp/existing_assets.txt ${{ inputs.force_rebuild && '--force' || '' }}
 
       - name: Build stable gSlapper from source on ARM64
-        if: matrix.arch == 'aarch64' && matrix.channel == 'main' && !inputs.github_releases_only && !inputs.erhai_only && !inputs.fluentserial_only && !inputs.gaze_only
+        if: matrix.arch == 'aarch64' && matrix.channel == 'main' && !inputs.github_releases_only && !inputs.erhai_only && !inputs.fluentserial_only && !inputs.gaze_only && !inputs.pad2pro_only
         run: |
           python -m unittest discover -s tests -p test_gslapper.py
           sudo -Hu builder env PACKAGER="$PACKAGER" python scripts/stage-gslapper.py \
             "repo_dist/$REPO_NAME.db.tar.gz" /tmp/existing_assets.txt
 
       - name: Track signed Phonewave image dependencies
-        if: matrix.arch == 'aarch64' && matrix.channel == 'main' && !inputs.github_releases_only && !inputs.erhai_only && !inputs.fluentserial_only && !inputs.gaze_only
+        if: matrix.arch == 'aarch64' && matrix.channel == 'main' && !inputs.github_releases_only && !inputs.erhai_only && !inputs.fluentserial_only && !inputs.gaze_only && !inputs.pad2pro_only
         run: |
           python -m unittest discover -s tests -p test_phonewave.py
           sudo -Hu builder python scripts/stage-phonewave.py "repo_dist/$REPO_NAME.db.tar.gz" /tmp/existing_assets.txt
 
       - name: Stage packages from configured GitHub Releases
-        if: matrix.channel == 'main' && !inputs.wallpaperengine_gui_only && !inputs.gaze_only && (needs.release_targets.outputs.arches != '' || (!inputs.fluentserial_only && !inputs.erhai_only))
+        if: matrix.channel == 'main' && !inputs.wallpaperengine_gui_only && !inputs.gaze_only && !inputs.pad2pro_only && (needs.release_targets.outputs.arches != '' || (!inputs.fluentserial_only && !inputs.erhai_only))
         env:
           TARGET_ARCH: ${{ matrix.arch }}
         run: |
@@ -316,12 +322,20 @@ jobs:
             "repo_dist/$REPO_NAME.db.tar.gz" /tmp/existing_assets.txt
 
       - name: Build stable Gaze core packages (gaze, gaze-gui) on ARM64
-        if: matrix.arch == 'aarch64' && matrix.channel == 'main' && (inputs.gaze_only || (!inputs.github_releases_only && !inputs.erhai_only && !inputs.fluentserial_only && !inputs.wallpaperengine_gui_only))
+        if: matrix.arch == 'aarch64' && matrix.channel == 'main' && (inputs.gaze_only || (!inputs.github_releases_only && !inputs.erhai_only && !inputs.fluentserial_only && !inputs.wallpaperengine_gui_only && !inputs.pad2pro_only))
         continue-on-error: ${{ !inputs.gaze_only }}
         run: |
           python -m unittest discover -s tests -p test_gaze.py
           sudo -Hu builder env PACKAGER="$PACKAGER" python scripts/stage-gaze.py \
             "repo_dist/$REPO_NAME.db.tar.gz" /tmp/existing_assets.txt ${{ inputs.force_rebuild && '--force' || '' }}
+
+      - name: Stage pad2pro-face-unlock packages from px13-face-unlock CI
+        if: matrix.arch == 'aarch64' && matrix.channel == 'main' && !inputs.github_releases_only && !inputs.erhai_only && !inputs.fluentserial_only && !inputs.wallpaperengine_gui_only && !inputs.gaze_only
+        continue-on-error: ${{ !inputs.pad2pro_only }}
+        run: |
+          python -m unittest discover -s tests -p test_pad2pro.py
+          sudo -Hu builder python scripts/stage-pad2pro.py \
+            "repo_dist/$REPO_NAME.db.tar.gz" /tmp/existing_assets.txt
 
       - name: Sign packages and update repo database
         id: sign

@@ -8,6 +8,7 @@
 - `fluent-serial-assistant`（`x86_64`、`aarch64`）：串口调试助手，支持波形、图像、多会话画布和 MCP。[Fluent Serial Assistant](https://github.com/shaklow/FluentSerialAssistant)
 - `linux-wallpaperengine-gui`（仅 `x86_64`）：来自 shaklow 分支的动态壁纸管理器，支持 Noctalia 与 Denial 壁纸取色。[Linux Wallpaper Engine GUI](https://github.com/shaklow/linux-wallpaperengine-gui)
 - `gaze`、`gaze-gui`（仅 `aarch64`）：来自 [GunduLabs/gaze](https://github.com/GunduLabs/gaze) 稳定版的人脸认证核心包（静态链接 OpenCV，附带 `aarch64` ONNX Runtime）。
+- `pad2pro-face-unlock`、`gaze-bridge`、`gaze-overlay`、`v4l2loopback-erhai-testing`（仅 `aarch64`）：一加平板 2 Pro（Arch Erhai / Denial）的 Gaze 人脸解锁套件，通过 `braun` 相机服务与 `v4l2loopback` 桥接前置摄像头。[上游仓库](https://github.com/shaklow/px13-face-unlock)
 - [gSlapper](#gslapperarm64)（仅 `aarch64`）可选的 Wayland 视频与图片壁纸工具。
 - `wayland-fps`（`x86_64`、`aarch64`）：Wayland/Umbriel 呈现帧率探针，支持自动定位 Wayland 显示与自定义采样间隔。
 - `erhai-umbriel`（仅 `aarch64`）：Arch Erhai 的 Umbriel 盖板守护，合盖后关闭内置屏幕并屏蔽输入防止误唤醒，外接显示器时保持蛤壳模式，并提供电源键短按/长按分发，仅在 Umbriel 会话运行。
@@ -254,6 +255,22 @@ paru -S myarchrepo-src/rscode-bin-x
 上游 `main` 的 Arch 构建和安装检查通过并发布 x86_64 和 aarch64 输入包后，会用 `ERHAI_REPO_DISPATCH_TOKEN` 触发本仓库导入。本仓库核对构建来源、SHA-256、包名、版本和架构，再使用现有密钥签名并分别更新 `packages-x86_64` 和 `packages-aarch64`。如需重试，可在 Actions 中运行 **Build and Release Pacman Repo** 并勾选 `fluentserial_only`。[上游触发工作流](https://github.com/shaklow/FluentSerialAssistant/actions/workflows/dispatch-myarchrepo.yml) · [导入工作流](https://github.com/shaklow/my-arch-repo/actions/workflows/build.yml)
 
 配置好本源后，用 `sudo pacman -Syu myarchrepo/fluent-serial-assistant` 安装或升级。
+
+## 一加平板 2 Pro 人脸解锁（pad2pro-face-unlock）自动更新
+
+[shaklow/px13-face-unlock](https://github.com/shaklow/px13-face-unlock) 的 `main` 工作流在 ARM64 上使用 `makepkg` 构建 `gaze-bridge`、`gaze-overlay`、`v4l2loopback-erhai-testing` 和 `pad2pro-face-unlock` 四个包，每次运行的包版本号随运行号递增。发布到该仓库的 `ci-latest` 预发布时同时上传 `manifest.json`，并在发布说明中写入 `Source: <提交>`、`Kernel: <内核版本>` 和 `Build: <工作流运行链接>`。
+
+上游构建成功后，会通过 `workflow_run` 触发 [dispatch-myarchrepo.yml](https://github.com/shaklow/px13-face-unlock/blob/main/.github/workflows/dispatch-myarchrepo.yml)，使用 `shaklow/px13-face-unlock` 的 Actions Secret `MYARCHREPO_DISPATCH_TOKEN`（对 `shaklow/my-arch-repo` 具有 Actions 写权限）调用本仓库的 `pad2pro_only` 工作流。本仓库的 [stage-pad2pro.py](scripts/stage-pad2pro.py) 核对上游提交仍在 `main`、工作流运行成功、`manifest.json` 来源和全部包资产的 SHA-256/大小，再校验包内 `.PKGINFO`，随后由现有密钥签名并更新 `packages-aarch64`，最后由 R2 同步工作流发布到 `repo.erenche.one`。每 6 小时的定时工作流也会自动检查更新。如需重试，可在 Actions 中运行 **Build and Release Pacman Repo** 并勾选 `pad2pro_only`。
+
+`v4l2loopback-erhai-testing` 依赖测试源的 `linux-erhai-testing` 内核，请先按[Erhai 测试源](#erhai-测试源)添加测试源，再安装：
+
+```sh
+sudo pacman -Syu myarchrepo/pad2pro-face-unlock
+pad2pro-face-setup
+gaze add-face default
+```
+
+`pad2pro-face-setup` 会加载内核模块、应用 udev 权限、启用 `gaze-bridge`/`gazed`/`gaze-overlay`，并写入 `/etc/gaze/config.toml`、`/etc/pam.d/login` 与 Noctalia 配置。
 
 ## Linux Wallpaper Engine GUI 自动更新
 
