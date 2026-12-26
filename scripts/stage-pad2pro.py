@@ -19,6 +19,8 @@ PACKAGES = (
     "gaze-bridge",
     "gaze-overlay",
     "pad2pro-face-unlock",
+    "v4l2loopback-erhai",
+    "v4l2loopback-erhai-lts",
     "v4l2loopback-erhai-testing",
 )
 ARCH = "aarch64"
@@ -56,22 +58,25 @@ def parse_notes(release):
     lines = (release.get("body") or "").splitlines()
     sources = [line[len("Source: "):] for line in lines if line.startswith("Source: ")]
     builds = [line for line in lines if line.startswith("Build: ")]
-    kernels = [line[len("Kernel: "):] for line in lines if line.startswith("Kernel: ")]
-    if len(sources) != 1 or len(builds) != 1 or len(kernels) != 1:
-        raise ValueError("pad2pro release notes need one Source, Build and Kernel line")
+    kernel_lists = [line[len("Kernels: "):] for line in lines if line.startswith("Kernels: ")]
+    single = [line[len("Kernel: "):] for line in lines if line.startswith("Kernel: ")]
+    if len(sources) != 1 or len(builds) != 1 or len(kernel_lists) + len(single) != 1:
+        raise ValueError("pad2pro release notes need one Source, Build and Kernels line")
     commit = sources[0]
     build = BUILD_LINE.fullmatch(builds[0])
-    kernel = kernels[0]
-    if not SHA.fullmatch(commit) or not build or not KERNEL.fullmatch(kernel):
+    kernels = [part.strip() for part in (kernel_lists[0] if kernel_lists else single[0]).split(",")]
+    if (not SHA.fullmatch(commit) or not build or not kernels
+            or any(not KERNEL.fullmatch(kernel) for kernel in kernels)
+            or len(set(kernels)) != len(kernels)):
         raise ValueError("invalid pad2pro release provenance")
-    return commit, int(build[1]), kernel
+    return commit, int(build[1]), tuple(sorted(kernels))
 
 
-def manifest_packages(manifest, commit, run_id, kernel_release):
+def manifest_packages(manifest, commit, run_id, kernels):
     if (not isinstance(manifest, dict)
             or manifest.get("source") != commit
             or manifest.get("run") != run_id
-            or manifest.get("kernel_release") != kernel_release):
+            or manifest.get("kernels") != list(kernels)):
         raise ValueError("pad2pro manifest provenance mismatch")
     entries = manifest.get("packages")
     if not isinstance(entries, list):
@@ -190,7 +195,7 @@ def stage(database, published, api=github_json, curl_fn=curl, vercmp=None):
     if (release.get("draft") or not release.get("prerelease")
             or release.get("tag_name") != RELEASE_TAG):
         raise ValueError(f"unexpected {RELEASE_TAG} release status")
-    commit, run_id, kernel_release = parse_notes(release)
+    commit, run_id, kernels = parse_notes(release)
     manifests = [asset for asset in release.get("assets", [])
                  if asset.get("name") == "manifest.json"]
     if len(manifests) != 1:
@@ -214,7 +219,7 @@ def stage(database, published, api=github_json, curl_fn=curl, vercmp=None):
         if (manifest_path.stat().st_size, sha256(manifest_path)) != manifest_digest:
             raise ValueError("pad2pro manifest.json download failed verification")
         packages = manifest_packages(
-            json.loads(manifest_path.read_text()), commit, run_id, kernel_release
+            json.loads(manifest_path.read_text()), commit, run_id, kernels
         )
         assets = release_assets(release, packages)
         if assets["manifest.json"] != manifest_digest:

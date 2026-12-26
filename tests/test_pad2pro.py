@@ -12,12 +12,16 @@ sys.path.insert(0, str(SCRIPTS))
 STAGE = runpy.run_path(str(SCRIPTS / "stage-pad2pro.py"))
 
 COMMIT = "a" * 40
-KERNEL = "7.4.0-perpetua-erhai-testing-1"
+KERNELS = (
+    "7.3.10-perpetua-erhai-4",
+    "7.3.10-perpetua-erhai-lts-4",
+    "7.4.0-perpetua-erhai-testing-1",
+)
 RUN = 1234
-MANIFEST = b'{"source":"a"*40}'
+KERNELS_LINE = ", ".join(KERNELS)
 
 
-def package_entries(version="0.1.0-12", module_version="7.4.0-1.12"):
+def package_entries(version="0.1.0-12", main_rev="4.12", test_rev="1.12"):
     return [
         {"name": "gaze-bridge", "version": version, "arch": "aarch64",
          "filename": f"gaze-bridge-{version}-aarch64.pkg.tar.xz",
@@ -28,11 +32,24 @@ def package_entries(version="0.1.0-12", module_version="7.4.0-1.12"):
         {"name": "pad2pro-face-unlock", "version": version, "arch": "aarch64",
          "filename": f"pad2pro-face-unlock-{version}-aarch64.pkg.tar.xz",
          "sha256": "3" * 64, "size": 300},
-        {"name": "v4l2loopback-erhai-testing", "version": module_version,
+        {"name": "v4l2loopback-erhai", "version": f"7.3.10-{main_rev}",
          "arch": "aarch64",
-         "filename": f"v4l2loopback-erhai-testing-{module_version}-aarch64.pkg.tar.xz",
+         "filename": f"v4l2loopback-erhai-7.3.10-{main_rev}-aarch64.pkg.tar.xz",
          "sha256": "4" * 64, "size": 400},
+        {"name": "v4l2loopback-erhai-lts", "version": f"7.3.10-{main_rev}",
+         "arch": "aarch64",
+         "filename": f"v4l2loopback-erhai-lts-7.3.10-{main_rev}-aarch64.pkg.tar.xz",
+         "sha256": "5" * 64, "size": 500},
+        {"name": "v4l2loopback-erhai-testing", "version": f"7.4.0-{test_rev}",
+         "arch": "aarch64",
+         "filename": f"v4l2loopback-erhai-testing-7.4.0-{test_rev}-aarch64.pkg.tar.xz",
+         "sha256": "6" * 64, "size": 600},
     ]
+
+
+def manifest():
+    return {"source": COMMIT, "run": RUN, "kernels": list(KERNELS),
+            "packages": package_entries()}
 
 
 def release():
@@ -42,7 +59,7 @@ def release():
         "prerelease": True,
         "body": (
             "Rolling build from main.\n\n"
-            f"Source: {COMMIT}\nKernel: {KERNEL}\n"
+            f"Source: {COMMIT}\nKernels: {KERNELS_LINE}\n"
             f"Build: https://github.com/shaklow/px13-face-unlock/actions/runs/{RUN}"
         ),
         "assets": [],
@@ -56,12 +73,19 @@ def asset(name, digest, size=100):
 
 class Pad2ProTests(unittest.TestCase):
     def test_parse_notes(self):
-        self.assertEqual(STAGE["parse_notes"](release()), (COMMIT, RUN, KERNEL))
+        self.assertEqual(STAGE["parse_notes"](release()), (COMMIT, RUN, KERNELS))
+        single = release()
+        single["body"] = (
+            f"Source: {COMMIT}\nKernel: {KERNELS[-1]}\n"
+            f"Build: https://github.com/shaklow/px13-face-unlock/actions/runs/{RUN}"
+        )
+        self.assertEqual(STAGE["parse_notes"](single), (COMMIT, RUN, (KERNELS[-1],)))
         for body in (
-            f"Source: {COMMIT}\nKernel: {KERNEL}\n",
-            f"Source: {COMMIT}\nKernel: {KERNEL}\nBuild: https://github.com/other/repo/actions/runs/1",
-            f"Source: nope\nKernel: {KERNEL}\nBuild: https://github.com/shaklow/px13-face-unlock/actions/runs/{RUN}",
-            f"Source: {COMMIT}\nKernel: bad kernel\nBuild: https://github.com/shaklow/px13-face-unlock/actions/runs/{RUN}",
+            f"Source: {COMMIT}\nKernels: {KERNELS_LINE}\n",
+            f"Source: {COMMIT}\nKernels: {KERNELS_LINE}\nBuild: https://github.com/other/repo/actions/runs/1",
+            f"Source: nope\nKernels: {KERNELS_LINE}\nBuild: https://github.com/shaklow/px13-face-unlock/actions/runs/{RUN}",
+            f"Source: {COMMIT}\nKernels: bad kernel\nBuild: https://github.com/shaklow/px13-face-unlock/actions/runs/{RUN}",
+            f"Source: {COMMIT}\nKernels: {KERNELS[0]}, {KERNELS[0]}\nBuild: https://github.com/shaklow/px13-face-unlock/actions/runs/{RUN}",
         ):
             broken = release()
             broken["body"] = body
@@ -69,13 +93,15 @@ class Pad2ProTests(unittest.TestCase):
                 STAGE["parse_notes"](broken)
 
     def test_manifest_packages(self):
-        manifest = {"source": COMMIT, "run": RUN, "kernel_release": KERNEL,
-                    "packages": package_entries()}
-        packages = STAGE["manifest_packages"](manifest, COMMIT, RUN, KERNEL)
+        packages = STAGE["manifest_packages"](manifest(), COMMIT, RUN, KERNELS)
         self.assertEqual(set(packages), set(STAGE["PACKAGES"]))
         self.assertEqual(
             packages["gaze-bridge"]["filename"],
             "gaze-bridge-0.1.0-12-aarch64.pkg.tar.xz",
+        )
+        self.assertEqual(
+            packages["v4l2loopback-erhai"]["filename"],
+            "v4l2loopback-erhai-7.3.10-4.12-aarch64.pkg.tar.xz",
         )
         self.assertEqual(
             packages["v4l2loopback-erhai-testing"]["filename"],
@@ -83,7 +109,7 @@ class Pad2ProTests(unittest.TestCase):
         )
         for mutate in (
             lambda m: m.update(run=1),
-            lambda m: m.update(kernel_release="other"),
+            lambda m: m.update(kernels=list(KERNELS[:-1])),
             lambda m: m["packages"].pop(),
             lambda m: m["packages"].append(dict(m["packages"][0])),
             lambda m: m["packages"][0].update(size=0),
@@ -91,23 +117,20 @@ class Pad2ProTests(unittest.TestCase):
             lambda m: m["packages"][0].update(filename="gaze-bridge-0.1.0-12-x86_64.pkg.tar.xz"),
             lambda m: m["packages"][0].update(sha256="nope"),
         ):
-            broken = {"source": COMMIT, "run": RUN, "kernel_release": KERNEL,
-                      "packages": [dict(entry) for entry in package_entries()]}
+            broken = manifest()
+            broken["packages"] = [dict(entry) for entry in broken["packages"]]
             mutate(broken)
             with self.subTest(broken=broken), self.assertRaises(ValueError):
-                STAGE["manifest_packages"](broken, COMMIT, RUN, KERNEL)
+                STAGE["manifest_packages"](broken, COMMIT, RUN, KERNELS)
 
     def test_release_assets(self):
-        manifest = {"source": COMMIT, "run": RUN, "kernel_release": KERNEL,
-                    "packages": package_entries()}
-        packages = STAGE["manifest_packages"](manifest, COMMIT, RUN, KERNEL)
+        packages = STAGE["manifest_packages"](manifest(), COMMIT, RUN, KERNELS)
         rel = release()
-        rel["assets"] = [asset("manifest.json", "5" * 64, 50)] + [
+        rel["assets"] = [asset("manifest.json", "7" * 64, 50)] + [
             asset(p["filename"], p["sha256"], p["size"]) for p in packages.values()
         ]
         assets = STAGE["release_assets"](rel, packages)
-        self.assertEqual(assets["manifest.json"], (50, "5" * 64))
-        rel["assets"][1]["sha256"] = "f" * 64
+        self.assertEqual(assets["manifest.json"], (50, "7" * 64))
         rel["assets"][1]["digest"] = "sha256:" + "f" * 64
         with self.assertRaises(ValueError):
             STAGE["release_assets"](rel, packages)
@@ -142,9 +165,7 @@ class Pad2ProTests(unittest.TestCase):
                                     api=lambda path: dict(compare, behind_by=1))
 
     def test_pending_packages(self):
-        manifest = {"source": COMMIT, "run": RUN, "kernel_release": KERNEL,
-                    "packages": package_entries()}
-        packages = STAGE["manifest_packages"](manifest, COMMIT, RUN, KERNEL)
+        packages = STAGE["manifest_packages"](manifest(), COMMIT, RUN, KERNELS)
 
         def vercmp(new, old):
             to_tuple = lambda v: tuple(int(x) for x in v.replace("-", ".").split("."))
@@ -160,9 +181,9 @@ class Pad2ProTests(unittest.TestCase):
                    "%SHA256SUM%": pkg["sha256"]}
             for name, pkg in packages.items()
         }
-        published = {
-            pkg["filename"] for pkg in packages.values()
-        } | {pkg["filename"] + ".sig" for pkg in packages.values()}
+        published = {pkg["filename"] for pkg in packages.values()} | {
+            pkg["filename"] + ".sig" for pkg in packages.values()
+        }
         self.assertEqual(
             STAGE["pending_packages"](packages, indexed, published, vercmp=vercmp), []
         )
