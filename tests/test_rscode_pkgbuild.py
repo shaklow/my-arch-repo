@@ -102,10 +102,11 @@ class RscodePkgbuildTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             recipe_dir = Path(tmp) / "rscode-bin-x"
             shutil.copytree(RECIPE, recipe_dir)
+            current = MOD.parse_current_pkgbuild((recipe_dir / "PKGBUILD").read_text(encoding="utf-8"))
             release = fake_release("1.150.0.1", "1" * 64, "2" * 64)
             updated, version, _ = MOD.update_recipe(recipe_dir=recipe_dir, fetch_release=lambda: release)
             self.assertFalse(updated)
-            self.assertEqual(version, "1.151.0.5")
+            self.assertEqual(version, current["pkgver"])
 
     def test_updates_to_newer_version_and_splits_arch_deps(self):
         with tempfile.TemporaryDirectory() as tmp:
