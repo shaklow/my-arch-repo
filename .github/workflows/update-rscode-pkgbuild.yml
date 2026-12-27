@@ -64,8 +64,10 @@ jobs:
           docker run --rm -v "$PWD/pkgbuilds/rscode-bin-x:/pkg" archlinux:base-devel \
             bash -eu -c '
               useradd -m builder
-              su - builder -c "cd /pkg && makepkg --printsrcinfo" > /tmp/.SRCINFO
-              cp /tmp/.SRCINFO /pkg/.SRCINFO
+              cp -a /pkg /tmp/work
+              chown -R builder:builder /tmp/work
+              su - builder -c "cd /tmp/work && makepkg --printsrcinfo" > /tmp/.SRCINFO
+              cat /tmp/.SRCINFO > /pkg/.SRCINFO
             '
           python3 -m unittest discover -s tests -p test_rscode_pkgbuild.py -v
 
