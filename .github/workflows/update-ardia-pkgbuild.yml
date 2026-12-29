@@ -1,0 +1,89 @@
+name: Update ardia-arm64 PKGBUILD
+
+on:
+  schedule:
+    - cron: '41 */6 * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Check upstream release without modifying or pushing files
+        required: false
+        default: false
+        type: boolean
+  pull_request:
+    paths:
+      - 'pkgbuilds/ardia-arm64/**'
+      - 'scripts/pkgbuilds/update_ardia.py'
+      - 'scripts/pkgbuilds/ardia-linux-update.pem'
+      - 'tests/test_ardia_pkgbuild.py'
+      - '.github/workflows/update-ardia-pkgbuild.yml'
+  push:
+    branches: [ main ]
+    paths:
+      - 'pkgbuilds/ardia-arm64/**'
+      - 'scripts/pkgbuilds/update_ardia.py'
+      - 'scripts/pkgbuilds/ardia-linux-update.pem'
+      - 'tests/test_ardia_pkgbuild.py'
+      - '.github/workflows/update-ardia-pkgbuild.yml'
+
+concurrency:
+  group: update-ardia-pkgbuild
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify updater script, tests, and PKGBUILD syntax
+        run: |
+          bash -n pkgbuilds/ardia-arm64/PKGBUILD
+          python3 -m py_compile scripts/pkgbuilds/update_ardia.py
+          python3 -m unittest discover -s tests -p test_ardia_pkgbuild.py -v
+
+      - name: Check upstream Ardia release and stage recipe update
+        id: ardia
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DRY_RUN: ${{ inputs.dry_run == true }}
+        run: |
+          args=(--github-output "$GITHUB_OUTPUT")
+          if [[ $DRY_RUN == true ]]; then
+            args+=(--dry-run)
+          fi
+          python3 scripts/pkgbuilds/update_ardia.py "${args[@]}"
+
+      - name: Verify updated PKGBUILD and regenerate canonical .SRCINFO with makepkg
+        if: steps.ardia.outputs.updated == 'true' && inputs.dry_run != true
+        run: |
+          bash -n pkgbuilds/ardia-arm64/PKGBUILD
+          docker run --rm -v "$PWD/pkgbuilds/ardia-arm64:/pkg" archlinux:base-devel \
+            bash -eu -c '
+              useradd -m builder
+              cp -a /pkg /tmp/work
+              chown -R builder:builder /tmp/work
+              su - builder -c "cd /tmp/work && makepkg --printsrcinfo" > /tmp/.SRCINFO
+              cat /tmp/.SRCINFO > /pkg/.SRCINFO
+            '
+          python3 -m unittest discover -s tests -p test_ardia_pkgbuild.py -v
+
+      - name: Commit and push updated PKGBUILD
+        if: steps.ardia.outputs.updated == 'true' && inputs.dry_run != true
+        env:
+          NEW_VERSION: ${{ steps.ardia.outputs.version }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add pkgbuilds/ardia-arm64/PKGBUILD pkgbuilds/ardia-arm64/.SRCINFO
+          if git diff --cached --quiet; then
+            echo "No staged changes to commit."
+            exit 0
+          fi
+          git commit -m "ardia-arm64: update to $NEW_VERSION"
+          git push origin HEAD:main
