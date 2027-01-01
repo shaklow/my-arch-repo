@@ -1,6 +1,7 @@
 """Conservative, stateful cleanup for the signed public pacman repositories."""
 import argparse
 from datetime import datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
 import hashlib
 import json
 from pathlib import Path
@@ -174,17 +175,28 @@ def scan(home):
     return {p: (g, search_pairs(p, live, gh, r2)) for p, (g, gh, r2) in snapshots.items()}
 
 
+def r2_second(value):
+    try:
+        stamp = utc(value)
+    except ValueError:
+        stamp = parsedate_to_datetime(value)
+    if stamp.tzinfo is None:
+        raise ValueError(f"Expected timezone-aware timestamp: {value}")
+    return stamp.astimezone(timezone.utc).replace(microsecond=0)
+
+
 def purge(prefix, filename, pair):
     if not PACKAGE.fullmatch(filename):
         raise ValueError("Rejected non-package name")
     # Identity is verified again immediately before the first deletion. Never guess at a
     # half-finished pair; such objects are retained by the next run for review.
     if "r2" in pair:
+        expected = [(etag, r2_second(stamp), size) for etag, stamp, size in pair["r2"]["entries"]]
         new = []
         for name in (filename, filename + ".sig"):
             obj = aws("head-object", "--key", f"{prefix}/{name}")
-            new.append((obj["ETag"], obj["LastModified"], obj["ContentLength"]))
-        if new != pair["r2"]["entries"]:
+            new.append((obj["ETag"], r2_second(obj["LastModified"]), obj["ContentLength"]))
+        if new != expected:
             raise ValueError(f"Object changed: {prefix}/{filename}")
     if "github" in pair:
         tag, _ = TARGETS[prefix]

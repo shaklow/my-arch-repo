@@ -163,6 +163,43 @@ class Cleanup(unittest.TestCase):
             put.assert_called_once()
             purge.assert_not_called()
 
+    def test_r2_purge_normalizes_head_object_last_modified(self):
+        pair = {
+            "r2": {
+                "entries": [
+                    ('"etag-pkg"', "2026-12-10T12:34:56.789000+00:00", 200),
+                    ('"etag-sig"', "2026-12-10T12:34:57.123Z", 100),
+                ],
+                "updated": "2026-12-10T12:34:57.123000+00:00",
+                "bytes": 300,
+            }
+        }
+        heads = {
+            f"aarch64/{FILE}": {"ETag": '"etag-pkg"', "LastModified": "2026-12-10T12:34:56+00:00", "ContentLength": 200},
+            f"aarch64/{FILE}.sig": {"ETag": '"etag-sig"', "LastModified": "Thu, 10 Dec 2026 12:34:57 GMT", "ContentLength": 100},
+        }
+        deleted = []
+
+        def fake_aws(cmd, *args):
+            key = args[args.index("--key") + 1]
+            if cmd == "head-object":
+                return heads[key]
+            if cmd == "delete-object":
+                deleted.append(key)
+                return {}
+            raise AssertionError(f"unexpected aws call: {cmd} {args}")
+
+        with patch.object(cleanup, "aws", side_effect=fake_aws), \
+             patch.object(cleanup, "asset_list", return_value={}), \
+             patch.object(cleanup, "r2_assets", return_value={}):
+            cleanup.purge("aarch64", FILE, pair)
+        self.assertEqual(deleted, [f"aarch64/{FILE}", f"aarch64/{FILE}.sig"])
+
+        heads[f"aarch64/{FILE}"]["LastModified"] = "2026-12-10T12:34:57+00:00"
+        with patch.object(cleanup, "aws", side_effect=fake_aws):
+            with self.assertRaisesRegex(ValueError, "Object changed"):
+                cleanup.purge("aarch64", FILE, pair)
+
 
 if __name__ == "__main__":
     unittest.main()
