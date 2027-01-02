@@ -40,11 +40,11 @@ build() {
     -DCMAKE_BUILD_TYPE=Release \
     -DFHMI_BUILD_TESTS=ON
   cmake --build "$srcdir/build" --parallel "$(nproc)" \
-    --target FluentHMIStudio FluentHMIRuntime FluentHMIMcp tst_mcp tst_docs
+    --target FluentHMIStudio FluentHMIRuntime FluentHMIMcp tst_mcp tst_touch tst_docs
 }
 
 check() {
-  ctest --test-dir "$srcdir/build" --output-on-failure -R '^(mcp|docs|i18n|help_links)$'
+  ctest --test-dir "$srcdir/build" --output-on-failure -R '^(mcp|touch|docs|i18n|help_links)$'
 }
 
 package() {
