@@ -69,3 +69,27 @@ class FluentHmiStudioTests(unittest.TestCase):
         ):
             self.assertIn(expected, pkgbuild)
         self.assertNotIn("'gcc-libs'", pkgbuild)
+
+    def test_launchers_prefer_wayland_when_available(self):
+        pkgbuild = (RECIPE / "PKGBUILD").read_text(encoding="utf-8")
+        for binary in ("FluentHMIStudio", "FluentHMIRuntime"):
+            marker = f'exec /usr/lib/fluenthmi-studio/{binary} "$@"\n'
+            block = [part for part in pkgbuild.split("<<'EOF'\n")[1:] if marker in part][0]
+            script_text = block.split("\nEOF\n", 1)[0]
+            with tempfile.TemporaryDirectory() as tmp:
+                wrapper = Path(tmp) / "app"
+                wrapper.write_text('#!/bin/sh\necho "${QT_QPA_PLATFORM-<unset>}"\n', encoding="utf-8")
+                wrapper.chmod(0o755)
+                script = Path(tmp) / "launcher"
+                script.write_text(script_text.replace(f"/usr/lib/fluenthmi-studio/{binary}", str(wrapper)), encoding="utf-8")
+                script.chmod(0o755)
+
+                def platform(env):
+                    result = subprocess.run([str(script)], env={"PATH": "/usr/bin:/bin", **env},
+                                            capture_output=True, text=True, check=True)
+                    return result.stdout.strip()
+
+                self.assertEqual(platform({}), "<unset>")
+                self.assertEqual(platform({"WAYLAND_DISPLAY": "wayland-1", "DISPLAY": ":0"}), "wayland;xcb")
+                self.assertEqual(platform({"DISPLAY": ":0"}), "xcb")
+                self.assertEqual(platform({"QT_QPA_PLATFORM": "offscreen", "WAYLAND_DISPLAY": "wayland-1"}), "offscreen")

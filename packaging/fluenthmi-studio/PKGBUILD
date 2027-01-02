@@ -1,6 +1,6 @@
 pkgname=fluenthmi-studio
 pkgver=${FLUENTHMI_STUDIO_PKGVER:?}
-pkgrel=1
+pkgrel=2
 pkgdesc='Visual HMI designer and runtime for hardware engineers with opt-in MCP server'
 arch=('x86_64' 'aarch64')
 url='https://github.com/shaklow/FluentHMI-Studio'
@@ -69,9 +69,13 @@ package() {
 
   cat > "$pkgdir/usr/bin/fluenthmi-studio" <<'EOF'
 #!/bin/sh
-if [ -z "${QT_QPA_PLATFORM:-}" ] && ( [ -n "${DISPLAY:-}" ] || [ -n "${WAYLAND_DISPLAY:-}" ] ); then
-    QT_QPA_PLATFORM=xcb
-    export QT_QPA_PLATFORM
+if [ -z "${QT_QPA_PLATFORM:-}" ]; then
+    if [ -n "${WAYLAND_DISPLAY:-}" ]; then
+        QT_QPA_PLATFORM='wayland;xcb'
+    elif [ -n "${DISPLAY:-}" ]; then
+        QT_QPA_PLATFORM=xcb
+    fi
+    [ -z "${QT_QPA_PLATFORM:-}" ] || export QT_QPA_PLATFORM
 fi
 exec /usr/lib/fluenthmi-studio/FluentHMIStudio "$@"
 EOF
@@ -79,9 +83,13 @@ EOF
 
   cat > "$pkgdir/usr/bin/fluenthmi-runtime" <<'EOF'
 #!/bin/sh
-if [ -z "${QT_QPA_PLATFORM:-}" ] && ( [ -n "${DISPLAY:-}" ] || [ -n "${WAYLAND_DISPLAY:-}" ] ); then
-    QT_QPA_PLATFORM=xcb
-    export QT_QPA_PLATFORM
+if [ -z "${QT_QPA_PLATFORM:-}" ]; then
+    if [ -n "${WAYLAND_DISPLAY:-}" ]; then
+        QT_QPA_PLATFORM='wayland;xcb'
+    elif [ -n "${DISPLAY:-}" ]; then
+        QT_QPA_PLATFORM=xcb
+    fi
+    [ -z "${QT_QPA_PLATFORM:-}" ] || export QT_QPA_PLATFORM
 fi
 exec /usr/lib/fluenthmi-studio/FluentHMIRuntime "$@"
 EOF
