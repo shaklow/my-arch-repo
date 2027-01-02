@@ -1,0 +1,103 @@
+pkgname=fluenthmi-studio
+pkgver=${FLUENTHMI_STUDIO_PKGVER:?}
+pkgrel=1
+pkgdesc='Visual HMI designer and runtime for hardware engineers with opt-in MCP server'
+arch=('x86_64' 'aarch64')
+url='https://github.com/shaklow/FluentHMI-Studio'
+license=('GPL-3.0-only')
+depends=(
+  'glibc'
+  'hicolor-icon-theme'
+  'libgcc'
+  'libglvnd'
+  'libstdc++'
+  'libxkbcommon-x11'
+  'qt6-base'
+  'qt6-serialport'
+  'qt6-svg'
+  'xcb-util-cursor'
+)
+makedepends=(
+  'cmake'
+  'gcc'
+  'ninja'
+  'pkgconf'
+  'python'
+  'qt6-base'
+  'qt6-serialport'
+  'qt6-svg'
+)
+checkdepends=(
+  'qt6-base'
+)
+conflicts=('fluenthmi-studio-git' 'fluenthmi-studio-bin')
+options=('!debug')
+source=("${pkgname}-${FLUENTHMI_STUDIO_REVISION:?}.tar.gz")
+sha256sums=("${FLUENTHMI_STUDIO_SHA256:?}")
+
+build() {
+  cmake -S "$srcdir/$pkgname" -B "$srcdir/build" -G Ninja \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DFHMI_BUILD_TESTS=ON
+  cmake --build "$srcdir/build" --parallel "$(nproc)" \
+    --target FluentHMIStudio FluentHMIRuntime FluentHMIMcp tst_mcp tst_docs
+}
+
+check() {
+  ctest --test-dir "$srcdir/build" --output-on-failure -R '^(mcp|docs|i18n|help_links)$'
+}
+
+package() {
+  local appdir="$pkgdir/usr/lib/$pkgname"
+  install -d "$appdir" "$pkgdir/usr/bin" \
+    "$pkgdir/usr/share/applications" \
+    "$pkgdir/usr/share/icons/hicolor/512x512/apps" \
+    "$pkgdir/usr/share/$pkgname" \
+    "$pkgdir/usr/share/doc/$pkgname" \
+    "$pkgdir/usr/share/licenses/$pkgname"
+
+  install -m755 \
+    "$srcdir/build/FluentHMIStudio" \
+    "$srcdir/build/FluentHMIRuntime" \
+    "$srcdir/build/FluentHMIMcp" \
+    "$appdir/"
+
+  cp -a "$srcdir/build/libsnap7.so"* "$appdir/"
+  if [ -d "$srcdir/build/licenses" ]; then
+    cp -a "$srcdir/build/licenses" "$appdir/"
+  fi
+
+  cat > "$pkgdir/usr/bin/fluenthmi-studio" <<'EOF'
+#!/bin/sh
+if [ -z "${QT_QPA_PLATFORM:-}" ] && ( [ -n "${DISPLAY:-}" ] || [ -n "${WAYLAND_DISPLAY:-}" ] ); then
+    QT_QPA_PLATFORM=xcb
+    export QT_QPA_PLATFORM
+fi
+exec /usr/lib/fluenthmi-studio/FluentHMIStudio "$@"
+EOF
+  chmod 755 "$pkgdir/usr/bin/fluenthmi-studio"
+
+  cat > "$pkgdir/usr/bin/fluenthmi-runtime" <<'EOF'
+#!/bin/sh
+if [ -z "${QT_QPA_PLATFORM:-}" ] && ( [ -n "${DISPLAY:-}" ] || [ -n "${WAYLAND_DISPLAY:-}" ] ); then
+    QT_QPA_PLATFORM=xcb
+    export QT_QPA_PLATFORM
+fi
+exec /usr/lib/fluenthmi-studio/FluentHMIRuntime "$@"
+EOF
+  chmod 755 "$pkgdir/usr/bin/fluenthmi-runtime"
+
+  cat > "$pkgdir/usr/bin/fluenthmi-mcp" <<'EOF'
+#!/bin/sh
+exec /usr/lib/fluenthmi-studio/FluentHMIMcp "$@"
+EOF
+  chmod 755 "$pkgdir/usr/bin/fluenthmi-mcp"
+
+  install -m644 "$srcdir/$pkgname/resources/linux/io.github.txp666.FluentHMIStudio.desktop" \
+    "$pkgdir/usr/share/applications/io.github.txp666.FluentHMIStudio.desktop"
+  install -m644 "$srcdir/$pkgname/resources/logo.png" \
+    "$pkgdir/usr/share/icons/hicolor/512x512/apps/io.github.txp666.FluentHMIStudio.png"
+  cp -a "$srcdir/$pkgname/examples" "$pkgdir/usr/share/$pkgname/examples"
+  install -m644 "$srcdir/$pkgname/docs/mcp.md" "$pkgdir/usr/share/doc/$pkgname/mcp.md"
+  install -m644 "$srcdir/$pkgname/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

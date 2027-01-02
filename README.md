@@ -6,6 +6,7 @@
 
 - `arm-compiler-for-embedded` (`6.24`): Arm Compiler for Embedded (`armclang`)，支持 `x86_64` 与 `aarch64`（Arch Linux / Arch Linux ARM）。
 - `fluent-serial-assistant`（`x86_64`、`aarch64`）：串口调试助手，支持波形、图像、多会话画布和 MCP。[Fluent Serial Assistant](https://github.com/shaklow/FluentSerialAssistant)
+- `fluenthmi-studio`（`x86_64`、`aarch64`）：可视化上位机设计器与运行环境（来自 shaklow 分支，内置可选 MCP stdio 服务 `fluenthmi-mcp` 与 Studio/Runtime 本地 IPC 控制）。[FluentHMI Studio](https://github.com/shaklow/FluentHMI-Studio)
 - `linux-wallpaperengine-gui`（仅 `x86_64`）：来自 shaklow 分支的动态壁纸管理器，支持 Noctalia 与 Denial 壁纸取色。[Linux Wallpaper Engine GUI](https://github.com/shaklow/linux-wallpaperengine-gui)
 - `gaze`、`gaze-gui`（仅 `aarch64`）：来自 [GunduLabs/gaze](https://github.com/GunduLabs/gaze) 稳定版的人脸认证核心包（静态链接 OpenCV，附带 `aarch64` ONNX Runtime）。
 - `pad2pro-face-unlock`（仅 `aarch64`）：一加平板 2 Pro（Arch Erhai / Denial）的 Gaze 人脸解锁套件，通过 `braun` 相机服务与 `v4l2loopback` 桥接前置摄像头；单包含 `gaze-bridge`、`gaze-overlay`、配置脚本以及 `linux-erhai`、`linux-erhai-lts`、`linux-erhai-testing` 三个内核系列的 `v4l2loopback.ko`。[上游仓库](https://github.com/shaklow/px13-face-unlock)
