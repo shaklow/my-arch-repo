@@ -184,6 +184,16 @@ jobs:
           test -s "$keyring/repo.gpg"
           for index in db files; do
             file="$GITHUB_WORKSPACE/repo_dist/$REPO_NAME.$index.tar.gz"
+            if [ ! -f "$file" ]; then
+              alias_url=$(jq -r --arg name "$REPO_NAME.$index" 'first(.assets[]? | select(.name == $name) | .browser_download_url) // empty' /tmp/release.json)
+              if [ -n "$alias_url" ] && [ -f "$file.sig" ]; then
+                curl -fsSL -o "$file" "$alias_url"
+                gpgv --keyring "$keyring/repo.gpg" "$file.sig" "$file"
+                mkdir -p missing-indexes
+                cp "$file" "missing-indexes/$REPO_NAME.$index.tar.gz"
+                echo "repair=true" >> "$GITHUB_OUTPUT"
+              fi
+            fi
             if [ -f "$file" ]; then
               gpgv --keyring "$keyring/repo.gpg" "$file.sig" "$file"
               # A partial Release upload can omit a pacman alias. Only restore
